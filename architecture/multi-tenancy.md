@@ -27,7 +27,7 @@ Every transport opens a tenant scope **before** any business logic runs:
 | Queue | `TenantPolicyService.enforceAndOpenScope(request, appId)` | — |
 
 - `enforceAndOpenScope` applies the **strict** tenant policy: it validates the tenant against the application's authorization rules and opens the scope, throwing a `TenantPolicyException` on violation (the transport then returns an error response with the correlation/tenant headers preserved).
-- `openPreAuthTenantScope` opens a **minimal** scope for login flows. If `X-Tenant-Id` is   absent it consults the tenant simulator configuration; if `X-Correlation-Id` is absent it   generates a UUID. Both values are written into `contextData`.
+- `openPreAuthTenantScope` opens a **minimal** scope for login flows. If `X-Tenant-Id` is   absent it consults the tenant simulator configuration; if `X-Correlation-Id` is absent it   generates a UUID. Both values are written into `contextData`. It skips the known-tenant and quota checks, but **not** the application's `authorized-tenants` check: an unauthenticated caller naming a tenant that application never authorized is still rejected with `TenantPolicyException` (403) — a public, no-`roles` endpoint runs under this scope with nothing else downstream to catch that case.
 
 ## Isolation at the data layer
 

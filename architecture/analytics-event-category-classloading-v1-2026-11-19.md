@@ -68,4 +68,4 @@ Orthogonal to the classloading issue above, but needed for the same end-to-end f
 - [Configuration: `analytics-service`](../configuration/analytics-service-v3-2026-11-19.md).
 - [Event category payload contracts](../developer/event-category-payload-contracts-v8-2026-09-14.md) — the governing principle behind every Family-A category.
 - [Extensibility](./extensibility.md) — `service-adapters-dir`/`extensions-dir` in the broader plugin-discovery picture.
-- [Task Scheduling System class diagram](./job-scheduler-class-diagram-v24-2026-11-15.md) §17 — the TSS-specific `queue`-trigger classloading mechanism (`QueueClientConnector`'s own `ADAPTERS_DIR`), a related but separate, Family-B-style mechanism.
+- [Task Scheduling System class diagram](./job-scheduler-class-diagram-v25-2026-11-30.md) §17 — the TSS-specific `queue`-trigger classloading mechanism (`QueueClientConnector`'s own `ADAPTERS_DIR`), a related but separate, Family-B-style mechanism.

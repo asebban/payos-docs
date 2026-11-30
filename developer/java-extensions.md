@@ -31,10 +31,17 @@ function execute(request, controlData) {
 The sandbox is **deny-by-default**:
 
 - Public methods on **injected bindings** are always callable (`$DB`, `$Response`, …).
-- `Java.type()` is allowed except for a **denylist** (e.g. `java.lang.System`).
+- `Java.type()` is allowed except for a **denylist**: one exact class (`java.lang.System`)
+  plus three package prefixes that provide file I/O (`java.io.`, `java.nio.file.`,
+  `java.nio.channels.`) — block filesystem access this way, not with `allowIO`, which does
+  nothing for a plain JS script (see the note in
+  [architecture/scripting-engine.md](../architecture/scripting-engine.md) for why).
 - When an **extension classloader** is configured, `Java.type()` can also resolve classes
-  from your extension JARs (the classloader is set as the context's host classloader).
-- I/O, threads, native access, and process creation are blocked regardless.
+  from your extension JARs (the classloader is set as the context's host classloader) — these
+  are unaffected by the file-I/O package-prefix denylist above, since extension packages
+  (e.g. `org.jpos.*`) never start with `java.io.`/`java.nio.file.`/`java.nio.channels.`.
+- Threads, native access, and process creation are blocked regardless (`allowCreateThread`/
+  `allowNativeAccess`/`allowCreateProcess`, each a real Context-level gate, unlike `allowIO`).
 
 See [architecture/scripting-engine.md](../architecture/scripting-engine.md) for the exact
 `HostAccess` / lookup configuration.

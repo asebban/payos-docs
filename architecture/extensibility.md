@@ -158,8 +158,9 @@ IServer create(Map<String,Object> serverConfig);          // build the server
 | `payos-server-http` | `HttpServerProvider`, `HttpsServerProvider` | `http`, `https` |
 | `payos-server-tcp` | `TcpServerProvider` | `tcp` |
 | `payos-server-queue` | `QueueServerProvider` | `queue` |
+| `payos-server-topic` | `TopicServerProvider` | `topic` |
 
-A new server should extend the abstract `Server` and delegate business handling to `super.processRequest(appId, request)`, integrating through `Servers.start(host, port, protocol)`.
+A new server should extend the abstract `Server` and delegate business handling to `super.processRequest(appId, request)`, integrating through `Servers.start(host, port, protocol)`. `payos-server-topic` is a thin exception worth naming: its `TopicServer` delegates almost all state and behavior (the live `IQueueClient`, every subscription, the shared per-message handler) to a kernel-side singleton, `TopicSubscriptionRegistry` — because the same registry must also be reachable from the `$Topic` script binding at runtime, not only from the transport at boot. See [topic-server-class-diagram-v5-2026-11-30.md](topic-server-class-diagram-v5-2026-11-30.md) and [developer/topic-broadcast-guide-v2-2026-11-30.md](../developer/topic-broadcast-guide-v2-2026-11-30.md).
 
 ## 7. TCP codec/handler plugins
 

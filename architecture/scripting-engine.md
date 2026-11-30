@@ -1,3 +1,6 @@
+Last updated: 2026-11-30
+Version: 2 — supersedes v1 (unversioned): corrects §"deny by default" — `allowIO(IOAccess.NONE)` does not block filesystem access from a script the way it reads; see the note below the table.
+
 # Scripting engine
 
 PayOS business logic is JavaScript executed by `PolyglotScriptingEngine`
@@ -43,8 +46,8 @@ minimum needed:
 | --- | --- | --- |
 | `allowAllAccess` | `false` | Nothing is allowed unless explicitly granted. |
 | `allowHostAccess` | `HostAccess.ALL` | Scripts may call **public** methods on the host objects explicitly injected as bindings (`$Request`, `$DB`, …). |
-| `allowHostClassLookup` | predicate | `Java.type()` is allowed except for blocked classes (e.g. `java.lang.System` is denied). |
-| `allowIO` | `IOAccess.NONE` | No file I/O from scripts. |
+| `allowHostClassLookup` | predicate | `Java.type()` is allowed except for a denylist: one exact class (`java.lang.System`) and three package prefixes that provide file I/O (`java.io.`, `java.nio.file.`, `java.nio.channels.`) — see the note below. |
+| `allowIO` | `IOAccess.NONE` | Gates GraalVM's own Truffle-level I/O abstraction — the mechanism a guest language with its own native file-I/O primitive (e.g. Python's `open()`) would use. Plain JavaScript has none, so **this setting alone does nothing for a JS script** — see the note below. |
 | `allowCreateThread` | `false` | Scripts cannot spawn threads. |
 | `allowNativeAccess` | `false` | No JNI / native calls. |
 | `allowCreateProcess` | `false` | No process execution. |
@@ -54,6 +57,8 @@ Consequences for application authors:
 
 - You interact with the platform **only** through the injected `$` bindings and through whitelisted `Java.type()` classes — there is no ambient access to the filesystem, network, threads, or processes.
 - This is what makes it safe to run many tenants' business logic in one JVM.
+
+**`allowHostClassLookup`'s denylist is the *only* thing actually preventing filesystem access from a script — `allowIO(IOAccess.NONE)` is not a backstop for it.** Found via a real script (`s2m/upg-sdk-api/lib/secretsProvider.js`, a production bundle) that read and wrote secret material directly to files via `Java.type("java.nio.file.Files")`, entirely outside `$Secrets`/`ISecretProvider` — at the time, the denylist excluded only `java.lang.System`, so nothing stopped it, despite this table's `allowIO` row and this document's own "no ambient access to the filesystem" claim above (both still true in *intent*, neither enforced in fact). A denylist of individual classes would stay leaky (many classes can perform file I/O); this one blocks by package prefix instead — `java.io.*`, `java.nio.file.*`, and `java.nio.channels.*` (which also covers `FileChannel`) wholesale. `java.nio.charset.StandardCharsets` and other `java.nio` members outside those two subpackages are unaffected, since they have no I/O capability of their own. See `PolyglotScriptingEngine.isHostClassLookupAllowed(String)` for the exact list, and `PolyglotScriptingEngineSandboxTest` for the regression coverage (including an end-to-end script attempting `Java.type('java.nio.file.Files')`).
 
 ## Execution flow
 

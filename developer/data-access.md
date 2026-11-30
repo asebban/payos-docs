@@ -1,3 +1,6 @@
+Last updated: 2026-11-30
+Version: 2 — supersedes v1 (unversioned): adds the `new Date()` interop caveat below, found independently twice against real bundles.
+
 # Data access (`$DB`)
 
 When a [database service](../configuration/database-service.md) is configured, scripts receive the `$DB` binding — an `IDatabaseService` backed by the `dynamic-database-service` connector (Hibernate-based). This page covers using `$DB` from JavaScript; the connector's configuration keys are in [configuration/database-service.md](../configuration/database-service.md), and the architectural model is in [architecture/data-architecture.md](../architecture/data-architecture.md).
@@ -33,6 +36,19 @@ function execute(request, controlData) {
 
 > The exact method surface (`find`, `save`, `update`, `delete`, named operations) is provided by `DynamicDataAccessService`. See the connector's own reference, `database-service/docs/ DynamicDataAccessService.md`, for the complete API.
 
+**A plain JS `new Date()` does not survive being embedded in the object passed to `$DB.save(...)`/`update(...)`.** GraalVM's interop coerces it into a generic `java.util.HashMap` of its own enumerable properties rather than a real `java.util.Date`, which makes Hibernate's flush fail with `class java.util.HashMap cannot be cast to class java.util.Date` for any property mapped as `type="timestamp"` (or `date`/`time`). Build a genuine host `Date` instead:
+
+```javascript
+var JavaDate = Java.type("java.util.Date");
+$DB.save("account", {
+    owner: $Principal.get("id"),
+    balance: 0,
+    createdAt: new JavaDate()   // not new Date()
+});
+```
+
+Found independently twice already (`atomicity-test`/`topic-test` in `client2`) — easy to miss since nothing fails until the write actually flushes, and the stack trace points at Hibernate, not at the script line that built the value.
+
 ## Data-model mapping files
 
 An application can declare entity/data-model mappings through `mapping-files` in its [application configuration](application-model.md). These describe how logical entities map to the underlying schema, letting `$DB` resolve named operations. It is also possible to just put by convention the mapping files in `model/` sub-directory of the application.
@@ -62,7 +78,7 @@ These are documented in
 
 ## Raw SQL is not available here
 
-`IDatabaseService` has a `nativeList`/`nativeQuery`/`nativeUpdate` surface (raw SQL via JDBC, for cases where ORM hydration overhead or HQL's expressiveness is the bottleneck), but `$DB` on an API endpoint script deliberately doesn't delegate it — only TSS job scripts get it, via the same binding's job-side counterpart. See [task-scheduler-guide.md §3](task-scheduler-guide-v22-2026-11-20.md#native-sql-nativelistnativequerynativeupdate) for the full method surface and reasoning. If an endpoint needs raw-SQL performance, move that logic into a job and have the endpoint trigger or poll it.
+`IDatabaseService` has a `nativeList`/`nativeQuery`/`nativeUpdate` surface (raw SQL via JDBC, for cases where ORM hydration overhead or HQL's expressiveness is the bottleneck), but `$DB` on an API endpoint script deliberately doesn't delegate it — only TSS job scripts get it, via the same binding's job-side counterpart. See [task-scheduler-guide.md §3](task-scheduler-guide-v23-2026-11-30.md#native-sql-nativelistnativequerynativeupdate) for the full method surface and reasoning. If an endpoint needs raw-SQL performance, move that logic into a job and have the endpoint trigger or poll it.
 
 ## If `$DB` is missing
 

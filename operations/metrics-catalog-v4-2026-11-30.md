@@ -1,6 +1,6 @@
 Created: 2026-09-09
-Last updated: 2026-11-18
-Version: 3 — supersedes v2: notes the new `JobMetricsBinding` (`$Metrics` for TSS job scripts), the same uncatalogued-facade-bypass risk as the API-side `$Metrics`, with one difference (tag masking) — see [`$Metrics`](#metrics-metricsbinding-for-api-scripts-jobmetricsbinding-for-tss-job-scripts--not-covered-by-the-architecture-doc).
+Last updated: 2026-11-30
+Version: 4 — supersedes v3: adds the `topic.*` family (`payos-server-topic`'s `TopicServer`/the kernel's `TopicSubscriptionRegistry`) and the new `subscribe_topic`/`consume_topic` operation tags on the existing `payos.queue.*` family (`queue-service-nats`) — see [Topic broadcast](#topic-broadcast--payos-server-topic-topicserver-and-payos-kernel-topicsubscriptionregistry).
 
 # Metrics Catalog (Micrometer / Prometheus)
 
@@ -166,15 +166,17 @@ The `payos.queue.*` family is emitted from three places that do not share a disc
 | --- | --- | --- |
 | `payos.queue.connection.state` | Gauge | `client=nats`, `operation` (`connect`/`disconnect`/`is_connected`), `outcome`, `exception` |
 | `payos.queue.connect.duration` | Timer | `client=nats`, `operation=connect`, `outcome`, `exception` |
-| `payos.queue.subscribe.failures` | Counter | `client=nats`, `operation` (`subscribe`/`subscribe_jetstream`), `outcome=not_connected`, `exception=none` |
-| `payos.queue.subscribe.duration` | Timer | `client=nats`, `operation` (`subscribe`/`subscribe_jetstream`), `outcome=success` |
-| `payos.queue.messages.consumed` | Counter | `client=nats`, `operation` (`consume`/`consume_jetstream`), `outcome`, `exception` |
+| `payos.queue.subscribe.failures` | Counter | `client=nats`, `operation` (`subscribe`/`subscribe_jetstream`/`subscribe_topic`), `outcome=not_connected`, `exception=none` |
+| `payos.queue.subscribe.duration` | Timer | `client=nats`, `operation` (`subscribe`/`subscribe_jetstream`/`subscribe_topic`), `outcome=success` |
+| `payos.queue.messages.consumed` | Counter | `client=nats`, `operation` (`consume`/`consume_jetstream`/`consume_topic`), `outcome`, `exception` |
 | `payos.queue.consume.duration` | Timer | same |
 | `payos.queue.consume.failures` | Counter | same, `outcome=error` |
-| `payos.queue.nacks` | Counter | `client=nats`, `operation=consume_jetstream`, `outcome=error`, `exception` (core NATS never nacks, only JetStream) |
-| `payos.queue.publishes` | Counter | `client=nats`, `operation` (`publish`/`publish_jetstream`), `outcome`, `exception` |
+| `payos.queue.nacks` | Counter | `client=nats`, `operation` (`consume_jetstream`/`consume_topic`), `outcome=error`, `exception` (core NATS never nacks, only JetStream) |
+| `payos.queue.publishes` | Counter | `client=nats`, `operation` (`publish`/`publish_jetstream`), `outcome`, `exception` — `publish_jetstream` covers both an ordinary JetStream publish and a topic's dead-letter republish (§Topic broadcast below); the two are not separately tagged here |
 | `payos.queue.publish.duration` | Timer | same |
 | `payos.queue.publish.failures` | Counter | same, `outcome` ∈ `not_connected`, `error` |
+
+`subscribe_topic`/`consume_topic` are specific to the broadcast delivery-group path (`NatsQueueClient.subscribe(destination, groupId, maxDeliverAttempts, listener)`) — see [Topic broadcast](#topic-broadcast--payos-server-topic-topicserver-and-payos-kernel-topicsubscriptionregistry) below for the transport-level metrics layered on top.
 
 **`payos-kernel` `$Queue` script binding (`QueueBinding`)** — carries neither `server` nor `client`:
 
@@ -186,6 +188,28 @@ The `payos.queue.*` family is emitted from three places that do not share a disc
 | `payos.queue.connection.state` | Gauge | `operation=connection`, `outcome` (`connected`/`disconnected`), `exception=none` |
 
 Because these three producers emit the same metric name with different label sets, a single Prometheus series for e.g. `payos.queue.connection.state` mixes samples with `server=`, `client=`, and neither — `sum by (...)` queries must pick a discriminator deliberately (`server`, `client`, or the absence of both) rather than assuming one consistent shape.
+
+### Topic broadcast — `payos-server-topic` (`TopicServer`) and `payos-kernel` (`TopicSubscriptionRegistry`)
+
+Two layers: `TopicServer` instruments its own start/stop lifecycle (tagged `server=TopicServer`); the per-message handling (shared by the static boot path and the dynamic `$Topic` binding) is instrumented from `TopicSubscriptionRegistry` directly (no `server`/`client` tag, since it isn't tied to either a transport or a connector). See [operations/topic-server-operations-v2-2026-11-30.md](topic-server-operations-v2-2026-11-30.md) for how to use these operationally.
+
+**`payos-server-topic` (`TopicServer`)** — tags always include `server=TopicServer`:
+
+| Metric | Type | Tags |
+| --- | --- | --- |
+| `payos.topic.connection.state` | Gauge | `server=TopicServer`, `operation` (`connect`/`disconnect`), `outcome`, `exception` |
+| `payos.topic.subscribe.duration` | Timer | `server=TopicServer`, `operation=subscribe`, `outcome=success`, `exception=none` — one sample per `TopicServer` startup (covers the whole `loadBundleSubscriptions()` walk, not per-subscription) |
+| `payos.topic.subscribe.failures` | Counter | same, `outcome=error` |
+
+**`payos-kernel` (`TopicSubscriptionRegistry`)** — carries neither `server` nor `client`:
+
+| Metric | Type | Tags |
+| --- | --- | --- |
+| `payos.topic.messages.consumed` | Counter | `topic`, `group_id`, `outcome` (`success`/`error`), `exception` |
+| `payos.topic.consume.duration` | Timer | same |
+| `payos.topic.delivery.exhausted` | Counter | `topic`, `group_id`, `exception` — one increment per message that exhausted `maxDeliverAttempts` and was republished to its group's dead-letter destination (the actual DLQ-rate signal; see [operations/topic-server-operations-v2-2026-11-30.md §4](topic-server-operations-v2-2026-11-30.md)) |
+
+The broker-level subscribe/consume/publish metrics for the broadcast path (`subscribe_topic`/`consume_topic` operation tags, and the DLQ republish itself) are emitted one layer down, from `queue-service-nats` — see the `subscribe_topic`/`consume_topic` note at the end of the Queue and NATS section above.
 
 ### TCP — `payos-server-tcp` (`TcpServer`)
 
@@ -293,7 +317,7 @@ These modules ship no `PayOSMetrics` or Micrometer instrumentation at all, so th
 - Don't group `payos.audit.events` or `payos.audit.log.duration` by `exception` without checking whether the code path you care about actually sets that tag — the `logEvent` success/error paths don't.
 - `payos.runtime.startup.duration` and `payos.runtime.server.start.duration` only have success samples; alert on `payos.runtime.startup.failures` / `payos.runtime.servers.started{outcome="error"}` for failure detection, not on the absence of a duration sample.
 - A non-zero rate of `payos.security.authz.denials{resource_type="metrics"}` from a remote client usually means a scrape target was misconfigured against a `local-only` instance rather than an active attack, but is still worth alerting on.
-- Suggested alert set (mirrors [architecture/observability-metrics-architecture-v1-2026-09-06.md](../architecture/observability-metrics-architecture-v1-2026-09-06.md) §Alerts): `payos.runtime.startup.failures` any increment; sustained `payos.transport.errors` / `payos.resource.errors` rate; `payos.script.errors` rate; `payos.queue.connection.state == 0` sustained; `payos.audit.events{outcome="error"}`; `payos.session.store.errors` rate; `payos.webhook.delivery.exhausted` rate; `payos.audit.buffer.overflow.persistence.failed` any increment; `payos.audit.buffer.writer.append.failed` any increment; `payos.audit.store.verify.result{outcome="broken"}` any increment — see [audit-trail.md#metrics](audit-trail.md#metrics) for why these three specifically matter more than a generic error-rate threshold.
+- Suggested alert set (mirrors [architecture/observability-metrics-architecture-v1-2026-09-06.md](../architecture/observability-metrics-architecture-v1-2026-09-06.md) §Alerts): `payos.runtime.startup.failures` any increment; sustained `payos.transport.errors` / `payos.resource.errors` rate; `payos.script.errors` rate; `payos.queue.connection.state == 0` sustained; `payos.topic.connection.state == 0` sustained; `payos.topic.delivery.exhausted` any sustained rate; `payos.audit.events{outcome="error"}`; `payos.session.store.errors` rate; `payos.webhook.delivery.exhausted` rate; `payos.audit.buffer.overflow.persistence.failed` any increment; `payos.audit.buffer.writer.append.failed` any increment; `payos.audit.store.verify.result{outcome="broken"}` any increment — see [audit-trail.md#metrics](audit-trail.md#metrics) for why these three specifically matter more than a generic error-rate threshold.
 
 ## Related
 

@@ -1,6 +1,6 @@
 Created: 2026-10-16
-Last updated: 2026-10-17
-Version: 4 — supersedes v3 : `publish(...)` accepte désormais un objet/map JS ordinaire (sans construire de `QueueMessage`) et un paramètre `replyTo` optionnel (§3.2/§3.4/§4.4) ; correction de l'ordre des sous-sections 3.3/3.4 (une erreur de la v3 plaçait 3.4 avant 3.3).
+Last updated: 2026-12-01
+Version: 5 — supersedes v4 : `$Queue.createMessage(id, payload, metadata)` remplace `new (Java.type("ma.s2m.payos.queue.QueueMessage"))(...)` dans les exemples des §3.3/§4.4.
 
 # Guide développeur — Queues PayOS : configurer et utiliser publisher et consumer (de A à Z)
 
@@ -102,7 +102,7 @@ function emitInsight(request, response, payload) { return null; }
 - `publish(destination, message)` **n'appelle plus le broker pendant la requête** — voir §3.4. L'appel écrit une ligne dans `payos_queue_outbox` via la transaction `$DB`/`$PlatformDB` (selon `atomicityScope`, voir [architecture/atomicity-db-audit-queue-v10-2026-10-20.md](../architecture/atomicity-db-audit-queue-v10-2026-10-20.md)) et retourne rapidement ; la publication réelle sur le broker a lieu après coup, de façon asynchrone, par un dispatcher séparé.
 - Toujours propager `tenantId`/`correlationId` dans le payload publié — un consommateur asynchrone n'a aucun autre moyen de les retrouver (voir [operations/observability.md](../operations/observability.md)).
 - Les quatre surcharges destination-based sont les **seules** que `$Queue` expose aux scripts depuis 2026-10-16/17 — `publish(message)`/`publish(message, replyTopic)` (sujet legacy fixé à la connexion, un seul argument) ont été retirées du binding `$Queue` : sans destination explicite à associer à une ligne d'outbox, elles ne pouvaient jamais porter la garantie transactionnelle du §3.4, donc plutôt que de les laisser accessibles sans cette garantie, elles ont été supprimées du binding. `IQueueClient` conserve ces deux méthodes — seul `$Queue` côté script ne les expose plus.
-- Besoin d'un id explicite ou de métadonnées au-delà de `replyTo` ? Construisez un `QueueMessage` à la place — voir le message `envelope` du §3.3, qui l'utilise justement pour ça — et passez-le à `publish(destination, message)`/`publish(destination, message, replyTo)` (mêmes surcharges, mais `message` est alors un `QueueMessage`).
+- Besoin d'un id explicite ou de métadonnées au-delà de `replyTo` ? Construisez un `QueueMessage` à la place, via `$Queue.createMessage(id, payload, metadata)` — aucun `Java.type(...)` requis — voir le message `envelope` du §3.3, qui l'utilise justement pour ça — et passez-le à `publish(destination, message)`/`publish(destination, message, replyTo)` (mêmes surcharges, mais `message` est alors un `QueueMessage`).
 
 ### 3.3 Publier un message consommé par un `payos-server-queue` (QueueServer)
 
@@ -130,8 +130,7 @@ function execute(request, controlData) {
         correlationId: $Request.getContextData().get("correlationId")
     };
 
-    var message = new (Java.type("ma.s2m.payos.queue.QueueMessage"))(
-        controlData.orderId, JSON.stringify(envelope), {}, "orders.created");
+    var message = $Queue.createMessage(controlData.orderId, envelope, null);
     $Queue.publish("orders.created", message);
 
     return { orderId: controlData.orderId, status: "queued" };
@@ -140,7 +139,7 @@ function execute(request, controlData) {
 function emitInsight(request, response, payload) { return null; }
 ```
 
-Notez que c'est le **payload JSON** (`envelope`) qui porte `method`/`path`/`appId`/etc. — pas les métadonnées du `QueueMessage` (4ᵉ position du constructeur, réservées à des clés techniques comme `replyTo` ; `publish(destination, message, replyTo)` positionne cette entrée pour vous, voir §4.4).
+Notez que `createMessage(id, payload, metadata)` sérialise lui-même `payload` en JSON (ici `envelope`, passé directement, sans `JSON.stringify` manuel) — c'est ce JSON qui porte `method`/`path`/`appId`/etc., jamais les métadonnées du `QueueMessage` (3ᵉ paramètre de `createMessage`, réservées à des clés techniques comme `replyTo` ; `publish(destination, message, replyTo)` positionne cette entrée pour vous, voir §4.4).
 
 ### 3.4 Le pattern Transactional Outbox et son dispatcher
 
@@ -262,11 +261,10 @@ Si le message entrant porte une métadonnée `replyTo` non vide, `QueueServer` p
 $Queue.publish("orders.created", envelope, "orders.created.replies");
 ```
 
-Équivalent avec un `QueueMessage` construit à la main (utile si vous avez aussi besoin d'un id explicite) :
+Équivalent avec un `QueueMessage` construit via `createMessage(id, payload, metadata)` (utile si vous avez aussi besoin d'un id explicite) :
 
 ```javascript
-var message = new (Java.type("ma.s2m.payos.queue.QueueMessage"))(
-    controlData.orderId, JSON.stringify(envelope), {}, "orders.created");
+var message = $Queue.createMessage(controlData.orderId, envelope, null);
 $Queue.publish("orders.created", message, "orders.created.replies");
 ```
 

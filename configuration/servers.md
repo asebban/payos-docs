@@ -55,7 +55,7 @@ its own dedicated thread, started from `start()`, the way `tcp` already does) ra
 reordering — `queue`'s own `start()` (`payos-server-queue`) still has this latent bug as of this
 writing; `topic`'s was fixed once this was found via a real run against a live broker (`topic`
 placed *after* `queue` in `servers[]` meant `TopicServer` never started at all, and nothing in the
-logs said why — see [developer/topic-broadcast-guide-v2-2026-11-30.md](../developer/topic-broadcast-guide-v2-2026-11-30.md)
+logs said why — see [developer/topic-broadcast-guide-v3-2026-12-01.md](../developer/topic-broadcast-guide-v3-2026-12-01.md)
 and [operations/topic-server-operations-v2-2026-11-30.md](../operations/topic-server-operations-v2-2026-11-30.md)
 for the full story).
 
@@ -158,12 +158,12 @@ CREATE INDEX idx_payos_queue_outbox_pending ON payos_queue_outbox (status, creat
 
 ## Topic keys (`topic`)
 
-**Separate transport, separate module (`payos-server-topic`), separate protocol string.** A `servers[]` entry with `protocol: "topic"` starts `TopicServer` — the topic-broadcast (pub/sub) transport, structurally close to the `queue` entry above but delivering one independent copy of every message to every subscribed delivery group instead of exactly one copy to whichever consumer happens to claim it. It does not replace or interact with a `queue` entry: a bundle can run neither, either, or both at once, and the two protocols never share a stream or a consumer. See [architecture/topic-server-class-diagram-v5-2026-11-30.md](../architecture/topic-server-class-diagram-v5-2026-11-30.md) and [developer/topic-broadcast-guide-v2-2026-11-30.md](../developer/topic-broadcast-guide-v2-2026-11-30.md).
+**Separate transport, separate module (`payos-server-topic`), separate protocol string.** A `servers[]` entry with `protocol: "topic"` starts `TopicServer` — the topic-broadcast (pub/sub) transport, structurally close to the `queue` entry above but delivering one independent copy of every message to every subscribed delivery group instead of exactly one copy to whichever consumer happens to claim it. It does not replace or interact with a `queue` entry: a bundle can run neither, either, or both at once, and the two protocols never share a stream or a consumer. See [architecture/topic-server-class-diagram-v5-2026-11-30.md](../architecture/topic-server-class-diagram-v5-2026-11-30.md) and [developer/topic-broadcast-guide-v3-2026-12-01.md](../developer/topic-broadcast-guide-v3-2026-12-01.md).
 
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `type` | — | Queue connector type (e.g. `nats`) — same `IQueueClientFactory`/`QueueClients.create(type)` resolution as the `queue-service`/`queue` blocks, a separate connected `IQueueClient` instance of the same type. |
-| `maxDeliverAttempts` | `5` | Maximum JetStream delivery attempts per message, per delivery group, before the message is terminated and republished to that group's dead-letter destination (see [developer/topic-broadcast-guide-v2-2026-11-30.md §5](../developer/topic-broadcast-guide-v2-2026-11-30.md)). Applies to every delivery group this `TopicServer` instance owns — it is not configurable per topic or per subscription. |
+| `maxDeliverAttempts` | `5` | Maximum JetStream delivery attempts per message, per delivery group, before the message is terminated and republished to that group's dead-letter destination (see [developer/topic-broadcast-guide-v3-2026-12-01.md §5](../developer/topic-broadcast-guide-v3-2026-12-01.md)). Applies to every delivery group this `TopicServer` instance owns — it is not configurable per topic or per subscription. |
 
 **At most one `topic` entry per process.** `TopicSubscriptionRegistry` (the kernel-side singleton every delivery group and every `$Topic` call shares) rejects a second `init(...)` call with `IllegalStateException` — a second `TopicServer` instance in the same process is a configuration error, not a silent override.
 
@@ -202,5 +202,5 @@ base-uri 'none'`), plus HSTS on HTTPS. CORS is resolved app → tenant → globa
 - [security-oidc.md](security-oidc.md) — authentication & CORS.
 - [reference/http-endpoints.md](../reference/http-endpoints.md) — endpoint catalog.
 - [developer/queue-setup-guide.md](../developer/queue-setup-guide.md) — configuring and using the `queue` transport (consumer side) alongside the publisher side, with a full worked example.
-- [developer/topic-broadcast-guide-v2-2026-11-30.md](../developer/topic-broadcast-guide-v2-2026-11-30.md) — configuring and using the `topic` transport: static subscriptions (`topic-subscriptions.json`), the dynamic `$Topic` binding, and a full worked example.
+- [developer/topic-broadcast-guide-v3-2026-12-01.md](../developer/topic-broadcast-guide-v3-2026-12-01.md) — configuring and using the `topic` transport: static subscriptions (`topic-subscriptions.json`), the dynamic `$Topic` binding, and a full worked example.
 - [operations/topic-server-operations-v2-2026-11-30.md](../operations/topic-server-operations-v2-2026-11-30.md) — running `TopicServer` in production: metrics, DLQ monitoring/replay, and the stream-retention-policy startup-order caveat above.

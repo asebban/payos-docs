@@ -1,6 +1,6 @@
 Created: 2026-11-30
-Last updated: 2026-11-30
-Version: 2 — supersedes v1: adds the `deliveryAttempt` context-data key (§4), found necessary by a real test script that needed a retry-aware handler and had nowhere safe to persist its own counter.
+Last updated: 2026-12-01
+Version: 3 — supersedes v2: replaces every `Java.type("ma.s2m.payos.queue.QueueMessage")` example with `$Queue.createMessage(id, payload, metadata)` (§2/§5) — see [queue-messaging.md](queue-messaging.md) for the binding-level change.
 
 # Topic broadcast (pub/sub) guide
 
@@ -17,14 +17,13 @@ A subscriber's handler is an **ordinary API endpoint** — `loadControlData`/`ex
 Publishing to a topic uses the exact same `$Queue.publish(destination, message[, replyTo])` your scripts already use for point-to-point messages — see [queue-messaging.md](queue-messaging.md). The only difference between a point-to-point destination and a broadcast topic is on the **receiving** side (who subscribes, and how); publishing code never needs to know which kind of destination it's writing to.
 
 ```javascript
-var message = new (Java.type("ma.s2m.payos.queue.QueueMessage"))(
-    null,                                                            // technical id, auto-generated if absent
-    JSON.stringify({ orderId: "ORD-123", amount: 4200 }),            // the business event — nothing else
-    { tenantId: "acme-corp", correlationId: correlationId });        // metadata — travels separately, §4
+var message = $Queue.createMessage(null,                           // technical id, auto-generated if absent
+    { orderId: "ORD-123", amount: 4200 },                           // the business event — nothing else
+    { tenantId: "acme-corp", correlationId: correlationId });       // metadata — travels separately, §4
 $Queue.publish("orders-created", message);
 ```
 
-The plain-`Map`/object overload (`$Queue.publish(destination, { orderId: "ORD-123", amount: 4200 })`, no `QueueMessage` to construct — see [queue-messaging.md](queue-messaging.md)) works just as well for a topic as long as you don't need to set `tenantId`/`correlationId` metadata (§5); reach for the `QueueMessage` form specifically when you do, exactly as for a point-to-point publish. `destination` must be a plain identifier — only letters, digits, `_`, and `-` (no dots, no NATS-style hierarchical subjects like `orders.created`) — the same `NatsQueueClient.requireDestination` restriction point-to-point destinations already have. `message` is either a `QueueMessage` or a plain object/`Map`; an event's JSON body is the business event only, never an envelope with `path`/`method` fields the way a point-to-point message carries. See [configuration/servers.md §Topic keys](../configuration/servers.md#topic-keys-topic) for the one new deployment requirement this implies: a `queue`-protocol `servers[]` entry must also exist in this process for `$Queue.publish(...)` to work at all (it writes a Transactional Outbox row, drained by that entry's dispatcher) — the `topic`-protocol entry on its own only lets a process *receive* broadcast deliveries.
+The plain-`Map`/object overload (`$Queue.publish(destination, { orderId: "ORD-123", amount: 4200 })`, no `QueueMessage` to construct — see [queue-messaging.md](queue-messaging.md)) works just as well for a topic as long as you don't need to set `tenantId`/`correlationId` metadata (§5); reach for the `QueueMessage` form specifically when you do, exactly as for a point-to-point publish — built with `$Queue.createMessage(id, payload, metadata)` (`id`/`metadata` nullable), never `Java.type("ma.s2m.payos.queue.QueueMessage")`. `destination` must be a plain identifier — only letters, digits, `_`, and `-` (no dots, no NATS-style hierarchical subjects like `orders.created`) — the same `NatsQueueClient.requireDestination` restriction point-to-point destinations already have. `message` is either a `QueueMessage` or a plain object/`Map`; an event's JSON body is the business event only, never an envelope with `path`/`method` fields the way a point-to-point message carries. See [configuration/servers.md §Topic keys](../configuration/servers.md#topic-keys-topic) for the one new deployment requirement this implies: a `queue`-protocol `servers[]` entry must also exist in this process for `$Queue.publish(...)` to work at all (it writes a Transactional Outbox row, drained by that entry's dispatcher) — the `topic`-protocol entry on its own only lets a process *receive* broadcast deliveries.
 
 ## 3. Declaring a static subscription — `topic-subscriptions.json`
 
@@ -148,8 +147,7 @@ function emitInsight(request, response, payload) { return null; }
 A topic message's JSON body is 100% business payload — unlike a point-to-point envelope, there is no `path`/`method`/`tenantId`/`correlationId` wrapper to read them from. The publisher supplies `tenantId`/`correlationId` explicitly as `QueueMessage` metadata instead — the same metadata channel `$Queue.publish`/`IQueueClient.publish` already carries separately from the payload (originally added for `replyTo`):
 
 ```javascript
-var message = new (Java.type("ma.s2m.payos.queue.QueueMessage"))(null, JSON.stringify(event),
-    { tenantId: "acme-corp", correlationId: correlationId });
+var message = $Queue.createMessage(null, event, { tenantId: "acme-corp", correlationId: correlationId });
 $Queue.publish("orders-created", message);
 ```
 

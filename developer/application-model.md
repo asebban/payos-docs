@@ -14,7 +14,7 @@ An application's root is given by its `base.path` (default `.apps/{id}`, resolve
 apps/{appId}/
 ├── manifest.json      application manifest consumed by apm to register the app (id, name, version, base.path, …)
 ├── webhooks.json      outbound webhook subscriptions, at the application root (see architecture/hooks-webhooks.md)
-├── config/            configuration files — every *.json file here is merged into the app's effective config; conventional names are application.json, mappings.json, routes.json, i18n.json, hooks.json (hook lock manifest, see below), topic-subscriptions.json (static topic-broadcast subscriptions, see developer/topic-broadcast-guide-v2-2026-11-30.md), but the filenames themselves are arbitrary
+├── config/            configuration files — every *.json file here is merged into the app's effective config; conventional names are application.json, mappings.json, routes.json, i18n.json, hooks.json (hook lock manifest, see below), topic-subscriptions.json (static topic-broadcast subscriptions, see developer/topic-broadcast-guide-v3-2026-12-01.md), but the filenames themselves are arbitrary
 ├── api/               API scripts (.js)                        → resource type "api"
 ├── page/              pages (.vue, .html)                      → resource type "page"
 ├── component/         reusable Vue components (.vue, .html)    → resource type "component"

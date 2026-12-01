@@ -1,6 +1,6 @@
 Created: 2026-10-16
-Last updated: 2026-10-20
-Version: 5 — supersedes v4: corrected the `IQueueClient` overload count (four, not three) and documented its new `publish(destination, message, replyTo)` default overload for a `QueueMessage` — see [The `publish(...)` overloads](#the-publish-overloads).
+Last updated: 2026-12-01
+Version: 6 — supersedes v5: `$Queue.createMessage(id, payload, metadata)` now builds a `QueueMessage` from plain script values — no more `Java.type("ma.s2m.payos.queue.QueueMessage")` needed for an explicit id/metadata (see [The `publish(...)` overloads](#the-publish-overloads)).
 
 # Queue messaging (`$Queue`)
 
@@ -27,9 +27,10 @@ This page is about the first: emitting messages from your API logic.
 | `publish(destination, message, replyTo)` | plain `Map`/object | Same, plus sets the `"replyTo"` metadata entry `QueueServer` reads to route a reply (§4.4 of the setup guide). |
 | `publish(destination, message)` | `QueueMessage` | Use this when you need to control the message id or pre-populate metadata yourself. Whatever metadata the `QueueMessage` already carries is preserved as-is. |
 | `publish(destination, message, replyTo)` | `QueueMessage` | Same, plus sets (or overrides) the `"replyTo"` entry in that `QueueMessage`'s metadata. |
+| `createMessage(id, payload, metadata)` | — | Builds the `QueueMessage` the two rows above take — see below. Not a `publish(...)` overload itself. |
 | `isConnected()` | — | Whether the underlying client is connected. |
 
-All four return a `MessageHandle`. The plain-`Map` forms are the ones to reach for by default — reserve the `QueueMessage` forms for when you need an explicit id or already have metadata to carry over.
+All four `publish(...)` overloads return a `MessageHandle`. The plain-`Map` forms are the ones to reach for by default — reserve the `QueueMessage` forms (built via `createMessage(...)`) for when you need an explicit id or already have metadata to carry over.
 
 ```javascript
 function execute(request, controlData) {
@@ -50,14 +51,15 @@ Request/reply, using the plain-`Map` form's `replyTo` parameter instead of build
 $Queue.publish("orders.created", { orderId: controlData.orderId }, "orders.created.replies");
 ```
 
-The `QueueMessage` form is still available when you need an explicit message id (e.g. for idempotent consumers) or already have metadata beyond `replyTo`:
+The `QueueMessage` form is still available when you need an explicit message id (e.g. for idempotent consumers) or already have metadata beyond `replyTo`. Build it with `createMessage(id, payload, metadata)` — `payload` is a plain object/map (JSON-serialized the same way the plain-`Map` overloads already do, never a pre-stringified string yourself), `metadata` a plain object/map of scalar values (string/number/boolean — `createMessage` coerces each to `String` itself, rather than leaving that to GraalVM's own object-to-Map interop, which has its own caveats — see [data-access.md](data-access.md)'s `new Date()` note):
 
 ```javascript
-var message = new (Java.type("ma.s2m.payos.queue.QueueMessage"))(
-    controlData.id, JSON.stringify({ type: "payment.created", id: controlData.id }),
-    { "source": "payments-api" }, "payments.events");
+var message = $Queue.createMessage(controlData.id, { type: "payment.created", id: controlData.id },
+    { source: "payments-api" });
 $Queue.publish("payments.events", message, "payments.events.replies");
 ```
+
+Either `id` or `metadata` can be `null` — `createMessage(null, payload, { tenantId: "acme" })` for "don't care about the id", `createMessage(controlData.id, payload, null)` for "no metadata".
 
 ## Transactional Outbox: how `publish(...)` actually works
 

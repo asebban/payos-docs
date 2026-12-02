@@ -1,6 +1,6 @@
 Created: 2026-10-06
-Last updated: 2026-11-30
-Version: 23 — supersedes v22: corrects `TSS_DB_VENDOR`/`dbVendor`, which wrongly described `postgresql` as a vendor-specific optimization on top of the generic `StdJDBCDelegate`. It resolves to Quartz's own `PostgreSQLDelegate` instead, and the generic delegate is non-functional against real PostgreSQL job data (`getBlob()` is read by pgjdbc as an `oid` reference, and fails parsing a real `bytea` payload as a numeric id with `PSQLException: Bad value for type long`). v22's own changes (§14 standalone-mode license validation and `${VAR}`/`${file:...}` token resolution) still apply; see [14. Secrets, encrypted config, and license validation (standalone mode)](#14-secrets-encrypted-config-and-license-validation-standalone-mode).
+Last updated: 2026-12-02
+Version: 24 — supersedes v23: documents the new `$Queue` binding (§3) — job scripts can now publish via the same Transactional Outbox `QueueBinding` API scripts use, backed by `$DB` (tenant-scoped job) or `$PlatformDB` (platform-level job) as the atomicity session; added a `getQueue()` row to the `context` argument table (§6). v23's own fix (`TSS_DB_VENDOR`/`dbVendor` resolving to Quartz's `PostgreSQLDelegate`) still applies.
 
 # Task Scheduling System: developer guide
 
@@ -271,7 +271,7 @@ An entry here replaces the matching `jobs.json` entry **as a whole**, `arguments
 }
 ```
 
-## 3. `$DB` and `$PlatformDB` — the full method surface
+## 3. `$DB`, `$PlatformDB`, and `$Queue` — the full binding surface
 
 Both are bound as globals, exactly like an API script — but which one(s) are bound, and with which methods, depends on whether your job is tenant-scoped or platform-level.
 
@@ -401,6 +401,24 @@ Delivered the same way `emitInsight` actually delivers today: through the `Analy
 A platform-level job can call `$Insight.emit(...)`, but it's a silent no-op (debug log only) — an Analytics event requires a tenant to attribute it to, exactly why `emitInsight` itself skips publishing for an API request with no `X-Tenant-Id` header.
 
 Like `$Metrics`, the payload is passed through `SensitiveFieldMasker` before emission (a `password`/`token`/`apiKey`-shaped key anywhere in `insight`, including nested objects, comes out as `***`) — this is your own data, not host-controlled, so the same defensive masking applies. Best-effort: a bad call is logged at `warn` and never thrown into your script.
+
+### `$Queue` — publishing to a queue destination
+
+The same kernel `QueueBinding` API scripts get for `$Queue` (full method reference: [queue-messaging.md](queue-messaging.md)) — `publish(destination, message[, replyTo])`, `createMessage(id, payload, metadata)`, and `isConnected()`. Bound only when a queue client is configured for this process via `PayOSConfig.setQueueClient(...)` (standalone TSS connects its own client at startup from the `queue` block of `tss-config.json`/env vars — see [queue-setup-guide.md](queue-setup-guide.md); embedded TSS shares the same client `payos-runtime`'s `BootServer` already configured) — `typeof $Queue === 'undefined'` otherwise, same absent-not-empty convention as `$DB`/`$PlatformDB`/`$Parallel`.
+
+```javascript
+function execute(context) {
+    $Queue.publish("settlements.completed", { tenantId: context.getTenantId(), count: 42 });
+}
+```
+
+**Same Transactional Outbox guarantee, backed by whichever database carries this execution's own write session** — `publish(...)` never calls the broker directly; it writes a `payos_queue_outbox` row through that session, and a separate dispatcher (`payos-server-queue`'s `QueueOutboxDispatcher`) publishes it to the broker only after that row's own transaction commits:
+
+- **Tenant-scoped job:** the row goes through this execution's own `$DB` session — the same one your script's other `$DB` writes in this run share, so a `$Queue.publish(...)` call rolls back together with the rest of the execution if something later throws, whether inside an explicit `$DB.beginTransaction()`/`commitTransaction()` block or simply because the dedicated session is rolled back on close if a transaction is still open when the execution ends (see §3's `$DB` row above for the manual transaction-control methods).
+- **Platform-level job:** the row goes through `$PlatformDB`'s own write session instead — the same read+write binding §3 already describes for a platform-level job, with the same "no transaction-control methods, each write auto-commits" caveat: a `$Queue.publish(...)` call commits on its own the moment it returns, with no rollback tie to a later platform write or `$Queue.publish(...)` call in the same execution.
+- **No database configured for this execution at all** (a platform-level job with no platform database, for instance): `$Queue` is still bound, but `publish(...)` throws `IllegalStateException` immediately rather than publishing unprotected — exactly the same rejection `$Queue` gives an API script whose endpoint has no `atomicityScope` database.
+
+`subscribe(...)`/`connect(...)`/`disconnect()` are not exposed here either, for the same reason API scripts don't get them: a subscription's lifetime must match the process, not one job execution. A job reacting to queue messages should declare a `queue`-type event trigger instead (§2 above) or use a dedicated `payos-server-queue` consumer, not an inline `$Queue.subscribe(...)` from script code.
 
 ## 4. `$Parallel` — processing a batch concurrently
 
@@ -563,6 +581,7 @@ Each batch is its own transaction — a crash after batch 3 of 10 leaves the fir
 | `getDb()` | `$DB` binding, or `null` | `null` for a platform-level job. See §3. |
 | `getPlatformDb()` | `$PlatformDB` binding, or `null` | `null` only if no platform database is configured at all for this deployment. See §3. |
 | `getParallel()` | `$Parallel` binding, or `null` | `null` for a platform-level job. See §4. |
+| `getQueue()` | `$Queue` binding, or `null` | `null` only if no queue client is configured for this process at all. See §3. |
 | `getArguments()` | object | This job's declared `arguments` — never `null`, an empty object when none are declared. See §6.1. |
 
 **Call these as methods.** The scripting engine exposes `context`'s Java methods, not bean-style properties: `context.getTenantId()` works, `context.tenantId` is `undefined` — so is `context.arguments`, which is a common slip with §6.1.
@@ -770,4 +789,5 @@ Full mechanism: [architecture/license-validation-architecture-v5-2026-11-20.md �
 - [Architecture: Task Scheduling System class diagram](../architecture/job-scheduler-class-diagram-v25-2026-11-30.md) — internal design, every production class (French).
 - [Architecture: License validation, §17](../architecture/license-validation-architecture-v5-2026-11-20.md#17-payos-job-scheduler-tss-standalone--licenseauthenticityvalidator) — `LicenseAuthenticityValidator`'s own design, in full.
 - [Data access](data-access.md) / [Platform database usage](platform-database-usage.md) — the same `$DB`/`$PlatformDB` concepts as used by API scripts, for comparison.
+- [Queue messaging](queue-messaging.md) / [Queue setup guide](queue-setup-guide.md) — the `$Queue`/`QueueBinding` API and Transactional Outbox mechanism §3's `$Queue` subsection reuses, and how a queue client gets configured in the first place.
 - [Tenant quota enforcement](tenant-quota-enforcement.md) — the separate, HTTP-request-side quota mechanism.

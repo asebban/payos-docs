@@ -1,8 +1,8 @@
 # `IHsm` — a dedicated HSM abstraction
 
 **Created:** 2026-11-25
-**Last updated:** 2026-11-27
-**Version:** v2 — supersedes v1 (2026-11-25): the SPI loading mechanism, platform wiring, and the `$Hsm` binding — all listed as "not done yet" in v1 — are now implemented and wired into boot. Still missing: any real vendor implementation, the dedicated audit event (G12), and `close()`-on-hot-reload (G10).
+**Last updated:** 2026-12-01
+**Version:** v4 — supersedes v3 (2026-12-01): the vendor implementation module was renamed from `hsm-provider-payshield` to `payos-hsm-payshield` (directory, Maven `artifactId`, and `<name>`), to match the rest of the PayOS repo naming. No behavior change. v3 superseded v2 (2026-11-27): a first real vendor implementation now existed (`payshield` type), closing the one item v2 flagged as the remaining gap. Still missing: the dedicated audit event (G12) and `close()`-on-hot-reload (G10).
 **Audience:** runtime team, Tech Lead, anyone picking this work back up later.
 
 ---
@@ -25,6 +25,7 @@ Decision: give it its **own** SPI (`IHsm`), independent of `ISecretProviderFacto
 | `payos-foundation` | `ma.s2m.payos.hsm.exception` | `HsmAccessDeniedException` |
 | `payos` (kernel) | `ma.s2m.payos.hsm` | `Hsms` (SPI loader), `HsmServiceInitializer` (config → `Hsms.create(...)` → `PayOSConfig`) |
 | `payos` (kernel) | `ma.s2m.payos.scripting` | `HsmBinding` (`$Hsm`) |
+| `payos-hsm-payshield` (own repo) | `ma.s2m.payos.hsm.payshield` | `PayShieldHsmFactory` (`type()` = `"payshield"`), `PayShieldHsm` (`IHsm`), `PayShieldConnectionPool`, `PayShieldConnection` (mutual-TLS, single-shot, never-resend), `PayShieldMessageCodec` (wire format — see that module's own README for the command-code verification caveat before any real-device use) |
 
 `IHsm` covers every generic HSM function (not only what `sec` currently needs): `translatePin`, `verifyPin`, `computeMac`/`verifyMac`, `encryptData`/`decryptData`, `generateKey`/`importKey`/`exportKey`/`calculateKeyCheckValue`, `generateRandom`, `checkHealth`, `close()`. No vendor-specific command code, wire framing, or error-code meaning appears anywhere in the interface — that is entirely the implementation's concern.
 
@@ -106,18 +107,38 @@ Example for a contrasting implementation (e.g. a test stub), to show `parameters
 
 ## 5. The `$Hsm` binding (done)
 
-`HsmBinding` exposes the `sec`-only subset `IHsm` covers today: `translatePin`, `computeMac`/`verifyMac`, `decryptCardData`, the four key-lifecycle operations, `checkHealth` — not `verifyPin`/`encryptData`/`generateRandom`, which `sec` never asked for. Full request/response payload shapes, worked examples, and error handling are in [developer/hsm-usage-v1-2026-11-25.md](../developer/hsm-usage-v1-2026-11-25.md).
+`HsmBinding` exposes the `sec`-only subset `IHsm` covers today: `translatePin`, `computeMac`/`verifyMac`, `decryptCardData`, the four key-lifecycle operations, `checkHealth` — not `verifyPin`/`encryptData`/`generateRandom`, which `sec` never asked for. Full request/response payload shapes, worked examples, and error handling are in [developer/hsm-usage-v3-2026-12-01.md](../developer/hsm-usage-v3-2026-12-01.md).
 
 Enforces gap **G11** itself: `requireAllowedApp(...)` checks the calling app against `PayOSConfig.getHsmAllowedApps()` before any work, throwing `HsmAccessDeniedException` otherwise — injected unconditionally in `ApiResourceHandler`/`HookEngine.injectCommonBindings` (kernel) and `ScriptJob.invokeScript` (`payos-job-scheduler`'s TSS), exactly like `$Secrets`.
 
-## 6. Not done yet
+## 6. A real vendor implementation: `payos-hsm-payshield`
 
-- Any vendor implementation (e.g. `PayShieldHsm` — translating each `IHsm` method into payShield's own two-character host commands, TCP/TLS framing, LMK/port selection, never-resend-after-send-time, health polling).
+A first `IHsm` implementation now exists, for the Thales payShield 10K, in its own repo —
+`payos-hsm-payshield`, discovered via `service-adapters-dir` like any other `IHsmFactory`
+(`type: "payshield"`). It covers every `IHsm` method over a mutual-TLS TCP connection, with a
+bounded per-target connection pool and a strictly single-shot send path (no retry anywhere in
+the connection layer, matching the never-resend-after-send-time invariant). Five classes:
+`PayShieldHsmFactory`, `PayShieldHsm`, `PayShieldConnectionPool`, `PayShieldConnection`,
+`PayShieldMessageCodec`.
+
+**Important caveat, carried in the module's own README and in `PayShieldMessageCodec`'s
+javadoc:** the two-character host-command codes and field layout are not verified against a
+real payShield unit or the vendor's own Host Programmer's Manual — they follow the convention
+most consistently cited across public integration references, chosen for internal consistency.
+Every command's wire framing is isolated in one encode/decode method pair, so correcting a code
+or field order against your real manual is a local change. Validate against a real or simulated
+unit before any production use.
+
+## 7. Not done yet
+
+- Verifying `payos-hsm-payshield`'s command codes/field layout against a real payShield 10K
+  unit or the vendor's Host Programmer's Manual (see §6).
 - The dedicated audit event (gap **G12**: command/app/outcome/error-code/hsmId only, never a field value) — `HsmBinding` already has the hook point (`auditHsmCall(...)`) but it is not yet wired to a real sink beyond what's there today.
 - `close()`-on-hot-reload (gap **G10** — see §3's "Known gap").
 
 ## Related
 
-- [developer/hsm-usage-v1-2026-11-25.md](../developer/hsm-usage-v1-2026-11-25.md) — `$Hsm` usage guide: per-method payloads, worked examples, error handling.
+- [developer/hsm-usage-v3-2026-12-01.md](../developer/hsm-usage-v3-2026-12-01.md) — `$Hsm` usage guide: per-method payloads, worked examples, error handling.
+- `payos-hsm-payshield/README.md` (own repo, not under `payos-docs`) — the payShield provider's configuration reference, TLS setup, and the command-code verification caveat.
 - Source gap analysis: `documents/security/2026-11-20-secrets-adapted-for-hsm (1).md` (outside `payos-docs` — the original `$Secrets`-adaptation proposal that this design superseded).
-- [configuration/README.md](../configuration/README.md) — add `hsm-service` to the block table there.
+- [configuration/README.md](../configuration/README.md) — `hsm-service` block entry.

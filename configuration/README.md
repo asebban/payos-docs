@@ -38,6 +38,7 @@ All keys below are defined as constants in `ma.s2m.payos.config.IConfigSpec`.
 | `notification-service` | [notification-service.md](notification-service.md) | Publisher-side `$Notification` connector — independent from `queue-service`. |
 | `analytics-service` | [analytics-service-v3-2026-11-19.md](analytics-service-v3-2026-11-19.md) | `type`+`parameters` for `payos-analytics-queue` (the queue-backed `IAnalyticsRecorder`) — reuses the `queue-service` connection itself, nothing broker-specific to configure here. |
 | `secret-service` | [secret-service.md](secret-service.md) | Secret provider (`filesystem`/`vault`). |
+| `hsm-service` | [architecture/hsm-abstraction-design-v6-2026-12-02.md §4](../architecture/hsm-abstraction-design-v6-2026-12-02.md#4-configuration-layout-wired) | Payment HSM provider (`IHsm`) — `type`, `allowedApps`, implementation-specific `parameters`. First real implementation: `payshield` (`payos-hsm-payshield`, own repo). Disabled by default — only `sec` uses this today. |
 | `editor-secret-service` | [editor-secret-service.md](editor-secret-service.md) | Separate secret provider backing the bundle-wide `encryptionKey` (`CryptoService`/`IEditorProvider`) — deliberately distinct from `secret-service`. |
 | `webhooks` / `http-webhook-service` | [webhook-service.md](webhook-service.md) | Webhook dispatcher. |
 | `i18n` | [i18n.md](i18n.md) | Locale resolution. |

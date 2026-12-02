@@ -1,6 +1,6 @@
 Created: 2026-10-16
-Last updated: 2026-12-01
-Version: 6 — supersedes v5: `$Queue.createMessage(id, payload, metadata)` now builds a `QueueMessage` from plain script values — no more `Java.type("ma.s2m.payos.queue.QueueMessage")` needed for an explicit id/metadata (see [The `publish(...)` overloads](#the-publish-overloads)).
+Last updated: 2026-12-02
+Version: 7 — supersedes v6: documents that TSS job scripts (`payos-job-scheduler`) now get this same `$Queue` binding too, backed by `$DB`/`$PlatformDB` instead of `atomicityScope` (see [TSS job scripts also get `$Queue`](#tss-job-scripts-also-get-queue)). v6's own change (`$Queue.createMessage(...)`) still applies.
 
 # Queue messaging (`$Queue`)
 
@@ -97,6 +97,10 @@ above — no `subscribe(...)`, no `connect(...)`/`disconnect()`. See `IQueueClie
 > consumer-side setup, and
 > [§4.4](queue-setup-guide.md#44-réponse-et-pattern-requêteréponse-optionnel) for the correct
 > reply pattern.
+
+## TSS job scripts also get `$Queue`
+
+A Task Scheduling System job script (`payos-job-scheduler`) gets this exact same `QueueBinding` as `$Queue`, with one difference: there is no `atomicityScope` to resolve there, so the Transactional Outbox write goes through whichever database binding backs that execution's own write session instead — `$DB` for a tenant-scoped job, `$PlatformDB` for a platform-level one. Everything else above (the overload set, no `subscribe(...)`, the "nothing sent if the transaction doesn't commit" semantics) applies unchanged. See the [TSS developer guide §3](task-scheduler-guide-v24-2026-12-02.md#3-db-platformdb-and-queue--the-full-binding-surface).
 
 ## Registration
 

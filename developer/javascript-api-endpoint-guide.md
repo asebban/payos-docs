@@ -1,6 +1,6 @@
 # Guide JavaScript des Endpoints API dans PayOS
 
-Dernier alignement: 2026-09-16
+Dernier alignement: 2026-12-02
 
 Ce document explique, de façon pratique et détaillée, comment écrire des scripts JavaScript pour les endpoints API dynamiques dans PayOS.
 
@@ -283,6 +283,8 @@ Méthodes disponibles :
 - `clearHeaders() : void` — retire tous les en-têtes, y compris ceux propagés automatiquement ; à utiliser avant un appel qui ne doit porter aucun contexte de l'appelant
 - `removeHeader(name: String) : void` — retire un seul en-tête (insensible à la casse), par ex. pour ne pas transmettre `Authorization` à un appel distant précis
 - `getHeaders() : Map<String, String>`
+- `setTimeout(timeoutMs: long) : void` — borne tous les appels suivants sur ce proxy (voir "Timeout par appel" ci-dessous)
+- `clearTimeout() : void` — revient au comportement par défaut (pas de borne locale, 30s fixes en distant)
 - `buildParameters(path: String) : Map<String, String>` — parse les paramètres de query string d'une URL
 
 **Propagation automatique des en-têtes de la requête entrante**
@@ -337,6 +339,28 @@ var r = $Api.get(`/payments/${paymentId}`);
 ```
 
 Cela maintient la traçabilité de bout en bout sur toute la chaîne d'appels.
+
+**Timeout par appel**
+
+Par défaut (sans jamais appeler `setTimeout`), le comportement est celui d'avant : un appel local n'a aucune borne de temps propre à `$Api` (il dure ce que dure `ApiResourceHandler.handle` — script, hooks, transaction...), et un appel distant utilise un timeout HTTP fixe de 30s.
+
+`setTimeout(timeoutMs)` change ça pour **tous les appels suivants sur ce proxy**, jusqu'à `clearTimeout()` ou un nouvel appel à `setTimeout` :
+
+- **Appel distant** : `timeoutMs` **remplace entièrement** les 30s par défaut — ce n'est pas un plafond ajouté par-dessus, c'est la seule valeur utilisée.
+- **Appel local** : `timeoutMs` borne le temps que l'appelant attend la réponse de `ApiResourceHandler.handle`. Au-delà, l'appel lève une `java.util.concurrent.TimeoutException`. Important : ce n'est qu'une limite d'attente, pas une annulation garantie — `$Api` tente d'interrompre le thread qui exécute l'appel local dépassé (`Future.cancel(true)`), ce qui a effectivement arrêté un script JavaScript en boucle lors des tests, mais rien ne garantit ce résultat pour une opération qui ignore l'interruption (certains appels JDBC bloquants, par exemple). C'est la même sémantique "envoyé, mais plus attendu" qu'un appel distant qui expire.
+
+```javascript
+// Cet appel (local ou distant) ne doit pas dépasser 2 secondes
+$Api.setTimeout(2000);
+var r = $Api.get(`/payments/${paymentId}`);
+$Api.clearTimeout(); // revient au comportement par défaut pour les appels suivants sur ce proxy
+```
+
+```javascript
+// Sur un appel distant, 2000 remplace les 30s par défaut — pas un minimum ni un maximum
+$Api.setTimeout(2000);
+var r = $Api.post(`http://remoteaddr.com:8080/orders`, JSON.stringify({ userId: userId }));
+```
 
 ## 3.4. `$Principal` : principal authentifié
 

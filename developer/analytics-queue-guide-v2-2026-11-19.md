@@ -60,4 +60,4 @@ See [configuration/analytics-service-v3-2026-11-19.md](../configuration/analytic
 - [Configuration: `analytics-service`](../configuration/analytics-service-v3-2026-11-19.md) — the configuration key reference.
 - [Architecture: event-category classloading across kernel and TSS](../architecture/analytics-event-category-classloading-v1-2026-11-19.md) — the full classloader mechanics behind the "deploying it" section above.
 - [Configuration: `queue-service`](../configuration/queue-service.md) — the broker connection this module reuses.
-- [Task Scheduling System: developer guide](./task-scheduler-guide-v23-2026-11-30.md) — `$JobInsight`, which already calls `AnalyticsRecorder.logEvent(...)` the same way `$Analytics` does.
+- [Task Scheduling System: developer guide](./task-scheduler-guide-v24-2026-12-02.md) — `$JobInsight`, which already calls `AnalyticsRecorder.logEvent(...)` the same way `$Analytics` does.

@@ -85,5 +85,5 @@ Both bindings are wired into `ScriptJob.invokeScript(...)` exactly like every ot
 
 ## Next
 
-- [architecture/hsm-abstraction-design-v2-2026-11-27.md](../architecture/hsm-abstraction-design-v2-2026-11-27.md) — `$Hsm`, built the same session, shares some of the same TSS-wiring considerations.
+- [architecture/hsm-abstraction-design-v4-2026-12-01.md](../architecture/hsm-abstraction-design-v4-2026-12-01.md) — `$Hsm`, built the same session, shares some of the same TSS-wiring considerations.
 - [architecture/license-validation-architecture-v5-2026-11-20.md](../architecture/license-validation-architecture-v5-2026-11-20.md) — what the license document's standard fields mean and how validation itself works.

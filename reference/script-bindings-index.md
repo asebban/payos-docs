@@ -9,7 +9,7 @@ Quick reference for the `$` bindings injected into API scripts. Full explanation
 | --- | --- | --- |
 | `$Request` | `Request` | Body, headers, parameters, method, path, context data. |
 | `$Response` | `Response` | Set status, headers, body. |
-| `$Api` | `ApiProxy` | Call local or remote APIs (`get()`, `post()`, `put()`, `delete()`). |
+| `$Api` | `ApiProxy` | Call local or remote APIs (`get()`, `post()`, `put()`, `delete()`); `setTimeout(ms)`/`clearTimeout()` bound subsequent calls, overriding the fixed 30s remote timeout. |
 | `$App` | `Application` | Current application (id, name, version, config). |
 | `$Principal` / `$User` | Map | Authenticated principal: `id`, `email`, `name`, `preferred_username`, `roles`. |
 | `$Tenant` | String | Resolved tenant id. |
@@ -41,18 +41,19 @@ Quick reference for the `$` bindings injected into API scripts. Full explanation
 
 ## Task Scheduling System job scripts
 
-Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller set of bindings, plus a `context` argument passed to their `execute(context)` function. None of the API-script bindings above (`$Request`, `$Response`, `$Api`, ...) exist there. Full explanations are in the [TSS developer guide](../developer/task-scheduler-guide-v23-2026-11-30.md).
+Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller set of bindings, plus a `context` argument passed to their `execute(context)` function. None of the API-script bindings above (`$Request`, `$Response`, `$Api`, ...) exist there. Full explanations are in the [TSS developer guide](../developer/task-scheduler-guide-v24-2026-12-02.md).
 
 | Binding | Present when | Purpose |
 | --- | --- | --- |
 | `$DB` | Tenant-scoped job | The job's tenant database, on a session dedicated to this run (`JobDatabaseBinding`). |
 | `$PlatformDB` | Platform database configured | Platform database: read-only for a tenant job, read/write for a platform job. |
 | `$Parallel` | Tenant-scoped job | `forEach(items, fn[, options])`: process a batch on worker threads, each with its own `$DB` session. |
+| `$Queue` | A queue client is configured for this process (`PayOSConfig.getQueueClient()`) | Same kernel `QueueBinding` as the API-script `$Queue` above (`publish`/`createMessage`/`isConnected`); the Transactional Outbox write goes through `$DB` (tenant-scoped job) or `$PlatformDB` (platform-level job) instead of an `atomicityScope`. `publish(...)` still throws `IllegalStateException` if this execution has neither bound. |
 | `$Logger` | Always | `info`/`warn`/`error`/`debug`; lines of a tenant job are tagged with its tenant. |
 | `$Metrics` | Always | `record(name, type, value, unit, tags)` (`JobMetricsBinding`) — custom Prometheus metric, tags masked via `SensitiveFieldMasker`. |
 | `$Insight` | Always | `emit(insight)` (`JobInsightBinding`) — business/usage insight via the Analytics facade (`"job_insight_emitted"`), payload masked via `SensitiveFieldMasker`; silent no-op for a platform-level job (no tenant). |
 | `$Trigger` | Always | What caused this execution (`TriggerBinding`): `getType()`/`getId()` always set (`"cron"`/`"nightly"`, `"manual"`/`"manual"`...); `getEventId()`/`getTriggeredBy()`/`getPayload()`/`getAttributes()`/`getUpstream()` only for an event-driven firing (`manual`/`queue`/`dependency`) — `null` for a `cron`/`interval`/`once` firing. |
-| `context` (argument of `execute`) | Always | `getJobId()`, `getTenantId()`, `getScriptPath()`, `getFiredAt()`, `getArguments()` (the job's `arguments` object from `jobs.json`, stored in the scheduler and identical on every node), plus `getDb()`, `getPlatformDb()`, `getParallel()`, `getLogger()`, `getMetrics()`, `getInsight()`. |
+| `context` (argument of `execute`) | Always | `getJobId()`, `getTenantId()`, `getScriptPath()`, `getFiredAt()`, `getArguments()` (the job's `arguments` object from `jobs.json`, stored in the scheduler and identical on every node), plus `getDb()`, `getPlatformDb()`, `getParallel()`, `getQueue()`, `getLogger()`, `getMetrics()`, `getInsight()`. |
 
 ## Java interop
 

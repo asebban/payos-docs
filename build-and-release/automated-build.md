@@ -194,13 +194,7 @@ Without runtime embed:
 
 ## 8. Build Sequences Executed by Scripts
 
-Internal modules install list (used by `kernel`, `parent`, and `release` modes):
-`payos-server-http`, `payos-server-tcp`, `payos-server-queue`, `database-service`,
-`queue-service-nats`, `webhook-service-http`, `payos-pm`, `payos-service-notification`,
-`secret-service-filesystem`, `secret-service-vault`, `payos-notification-connector`,
-`session-service-redis`, `idempotency-service-redis`, `cache-service-redis`,
-`cache-service-memory`, `sliding-window-counter-redis`, `sliding-window-counter-memory`,
-`payos-foundation`, `payosv2-packer`.
+Internal modules install list (used by `kernel`, `parent`, and `release` modes): `payos-server-http`, `payos-server-tcp`, `payos-server-queue`, `payos-server-topic`, `database-service`, `queue-service-nats`, `webhook-service-http`, `payos-pm`, `payos-service-notification`, `secret-service-filesystem`, `secret-service-vault`, `payos-notification-connector`, `session-service-redis`, `idempotency-service-redis`, `cache-service-redis`, `cache-service-memory`, `sliding-window-counter-redis`, `sliding-window-counter-memory`, `payos-foundation`, `payosv2-packer`, `payos-buffered-audit-trail`, `payos-audit-trail-store-filesystem`, `payos-hsm-payshield`, `payos-license-generator`, `payos-analytics-queue`.
 
 API dependency modules install list (used by every mode ahead of `payos-kernel`):
 `payos-secret-api`, `payos-notification-api`, `payos-connector-api`, `payos-connector-sdk`,

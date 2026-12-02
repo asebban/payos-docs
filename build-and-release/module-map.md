@@ -19,6 +19,7 @@ fits together. Versions are in [versioning.md](versioning.md).
 | `payos-server-http` | `http`, `https` | `HttpServerProvider`, `HttpsServerProvider`, `HttpServer`, `SwaggerUIHandler`. |
 | `payos-server-tcp` | `tcp` | `TcpServerProvider`, `TcpServer`; plugin interfaces `TcpMessageDecoder/Encoder/Handler`. |
 | `payos-server-queue` | `queue` | `QueueServerProvider`, `QueueServer`. |
+| `payos-server-topic` | `topic` | `TopicServerProvider`. |
 
 ## Service connectors (SPI implementations)
 
@@ -31,6 +32,8 @@ fits together. Versions are in [versioning.md](versioning.md).
 | `secret-service-vault` | `ISecretProviderFactory` | `vault` | `$Secrets` |
 | `payos-secret-api` | (SPI definitions) | — | (`ISecretProvider`, models, exceptions) |
 | `session-service-redis` | `ISessionStoreFactory` | `redis` | `PayOSSessionStore` (OIDC sessions) |
+| `payos-hsm-payshield` | `IHsmFactory` | `payshield` | Thales payShield 10K HSM adapter (`PayShieldHsmFactory`, `PayShieldHsm`). |
+| `payos-analytics-queue` | `IAnalyticsRecorder` | `queue` | `QueueAnalyticsRecorder`, publishes analytics events to the broker bound via `$Queue`. |
 
 > The session-store factory is the one exception, discovered via a standard `ServiceLoader`; the
 > database/queue/secret/webhook service adapters are all loaded from `service-adapters-dir` via
@@ -48,6 +51,7 @@ fits together. Versions are in [versioning.md](versioning.md).
 | `payosv2-packer` | `edc` | Bundle encrypt/pack/unpack. |
 | `pdoc` | `pdoc` | Static OpenAPI generator. |
 | `payos-docshub` | `docshub` | Documentation aggregator. |
+| `payos-license-generator` | — (standalone HTTP service) | License issuance service (`Main`, `LicenseGeneratorHttpServer`); loads an `ISecretProvider`/`IAsymmetricCryptoSecretProvider` via the service-adapter classloader to sign licenses. |
 
 ## What the runtime embeds
 

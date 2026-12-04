@@ -38,6 +38,7 @@ Internal/effective: `RUNTIME_CONFIG_FILE = payos.json`, `RUNTIME_BASE_DIRECTORY 
 | `mapping-files` | — | Data-model mappings. |
 | `security` | inherits global | Per-app security overrides. |
 | `database-service` | inherits global | Per-app DB overrides. |
+| `rules.path` | `rules` | Directory (relative to `base.path`) scanned for `*.drl` files. See [rule-engine-service-v1-2026-12-03.md](../configuration/rule-engine-service-v1-2026-12-03.md). |
 
 ## `servers[]` — [servers.md](../configuration/servers.md)
 
@@ -295,7 +296,15 @@ Wired into `BootServer` since 2026-07-27 (`ConnectorFrameworkInitializer`). Do n
 `service-adapters-dir` legacy SPI loader above (formerly `service-adapters-dir`) — see the linked doc's
 "Distinguishing this from the service-adapter loader" section.
 
-## `task-scheduler` (Task Scheduling System) — [task-scheduling-system-v13-2026-11-30.md](../configuration/task-scheduling-system-v13-2026-11-30.md)
+## `rule-engine` — [rule-engine-service-v1-2026-12-03.md](../configuration/rule-engine-service-v1-2026-12-03.md)
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `configuration.type` | — | `IRuleEngineFactory#type()` to use (e.g. `drools`), case-insensitive. Optional when exactly one factory is registered. |
+
+See also `applications[]`'s `rules.path` key, above.
+
+## `task-scheduler` (Task Scheduling System) — [task-scheduling-system-v14-2026-12-03.md](../configuration/task-scheduling-system-v14-2026-12-03.md)
 
 Defined in `ma.s2m.payos.scheduler.config.IJobConfigSpec` (`payos-job-scheduler`), not in `IConfigSpec`. In embedded mode these fields are read from the `task-scheduler` block of `payos.json`; in standalone mode the same fields are read from `tss-config.json` (blocks `database`, `scheduler`, `jobs`, `admin`), each overridable by the environment variable or system property shown.
 
@@ -320,7 +329,9 @@ Defined in `ma.s2m.payos.scheduler.config.IJobConfigSpec` (`payos-job-scheduler`
 | — (same as above) | `TSS_QUEUE_HOST` (standalone JSON: `queue.queueHost`) | *(required once set)* | Broker host. |
 | — (same as above) | `TSS_QUEUE_PORT` (standalone JSON: `queue.queuePort`) | `4222` | Broker port. |
 | — (same as above) | `TSS_QUEUE_ADAPTERS_DIR` (standalone JSON: `queue.queueAdaptersDir`) | *(none — classpath only)* | Directory of extra `IQueueClientFactory` JARs to load alongside the classpath (standalone: relative to `--scheduler-base-dir`). |
-| `jobs.rootDir` | `TSS_JOBS_ROOT_DIR` | `jobs` | Standalone only: jobs root (embedded: always `<bundle>/jobs`). |
+| — (same as above) | `TSS_RULE_ENGINE_TYPE` (standalone JSON: `rules.ruleEngineType`) | *(none — `$Rules` disabled)* | TSS's own rule-engine type for `$Rules` in job scripts (SPI `IRuleEngineFactory#type()`), entirely independent of the kernel's own `rule-engine` block above. |
+| — (same as above) | `TSS_RULE_ADAPTERS_DIR` (standalone JSON: `rules.ruleAdaptersDir`) | *(none — classpath only)* | Directory of extra `IRuleEngineFactory` JARs (standalone: relative to `--scheduler-base-dir`; embedded: the connector jar must be an actual `payos-runtime` classpath dependency, or this must point at a directory — dropping it into `service-adapters-dir` is not enough). |
+| `jobs.rootDir` | `TSS_JOBS_ROOT_DIR` | `jobs` | Standalone only: jobs root (embedded: always `<bundle>/jobs`). Also the root `JobsHotReloader`/`TssRuleEngines` walk for `jobs/<tenantId>/rules/*.drl` + `jobs/platform-rules/*.drl`. |
 | `jobs.payosConfigFile` | `TSS_PAYOS_CONFIG_FILE` | `payos.json` | Standalone only: PayOS configuration read for tenants and databases. |
 | `admin.httpPort` | `TSS_ADMIN_HTTP_PORT` | `0` (off) | Admin endpoint port (`/tss/admin/...`). |
 | `admin.platformRole` | `TSS_ADMIN_PLATFORM_ROLE` | `tss-platform-admin` | Role allowed every admin operation. |

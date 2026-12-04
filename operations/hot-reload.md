@@ -51,6 +51,7 @@ restart.
 - **Applications** registry (`applications`).
 - **Data sources** and service initializations.
 - **Hooks** — the hook cache is invalidated so new/changed hooks take effect.
+- **Rule base (`$Rules`)** — each app's `.drl` files (watched alongside config JSON, under its resolved `rules.path` directory) are recompiled per app; see [configuration/rule-engine-service-v1-2026-12-03.md §5](../configuration/rule-engine-service-v1-2026-12-03.md#5-boot-hard-vs-hot-reload-tolerant-compile-failures) for why a compile failure here is only logged rather than rejecting the whole reload. **TSS's own, separate `$Rules`** (`payos-job-scheduler`'s `jobs/<tenantId>/rules/*.drl` + `jobs/platform-rules/*.drl`) is watched and recompiled independently of this mechanism — never through `ConfigWatcher`/`BootServer` above, even in embedded mode — see [operations/task-scheduling-system-v24-2026-12-03.md §Hot reload](task-scheduling-system-v24-2026-12-03.md#hot-reload).
 
 ## Safe service reinitialization
 
@@ -99,7 +100,7 @@ The Task Scheduling System (TSS, `payos-job-scheduler`) reloads its own job decl
 - Controlled by `task-scheduler.scheduler.hotReloadEnabled` (embedded) or `TSS_HOT_RELOAD_ENABLED` (standalone), on by default, independent of `config-hot-reload-enabled`. When it is off, or on volumes that do not deliver file events (NFS, Kubernetes ConfigMaps), run the TSS `sync` command instead.
 - Still requires a TSS restart: the first jobs of a brand-new tenant, and a change of a tenant's `mappingFiles`.
 
-See [operations §Changing jobs without a restart](task-scheduling-system-v23-2026-11-30.md#changing-jobs-without-a-restart).
+See [operations §Changing jobs without a restart](task-scheduling-system-v24-2026-12-03.md#changing-jobs-without-a-restart).
 
 ## Next
 

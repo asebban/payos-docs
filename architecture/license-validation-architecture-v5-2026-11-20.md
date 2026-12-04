@@ -309,7 +309,7 @@ Trois mécanismes distincts, tous dérivés du même `LicenseContext` peuplé pa
 
 - ne peuple jamais `LicenseContext` (ni `entitlements`, ni `quotas`, ni `clientId`/`licenseId`) ;
 - traite la liaison machine (`machine_bindings`) comme **optionnelle** : absente du document, elle est acceptée plutôt que rejetée (`LicenseValidator.verifyMachineBinding(document, machineFingerprinter, required)` gagne un paramètre `required`, `false` pour ce validateur, `true` pour le kernel — comportement du kernel inchangé) ; présente, elle doit toujours être satisfaite ;
-- dévérouille quand même le `key_envelope.encrypted_key` de la licence (`LicenseValidator.unwrapSourceDecryptionKey`, élargi en package-private) et installe le résultat sur `CryptoService.setKey(...)` — même protection `SplitKeyGuard` (fragmentation XOR, remasking périodique) que le kernel, voir §8. C'est ce qui rend `tss-config.json`, `jobs.json`/`custom-jobs.json`/`platform-jobs.json` et les scripts de job déchiffrables via `CryptoService.decryptIfEncrypted`, exactement comme n'importe quel fichier de configuration ou d'application du kernel — voir [operations/task-scheduling-system-v23-2026-11-30.md](../operations/task-scheduling-system-v23-2026-11-30.md) et [developer/task-scheduler-guide-v24-2026-12-02.md](../developer/task-scheduler-guide-v24-2026-12-02.md).
+- dévérouille quand même le `key_envelope.encrypted_key` de la licence (`LicenseValidator.unwrapSourceDecryptionKey`, élargi en package-private) et installe le résultat sur `CryptoService.setKey(...)` — même protection `SplitKeyGuard` (fragmentation XOR, remasking périodique) que le kernel, voir §8. C'est ce qui rend `tss-config.json`, `jobs.json`/`custom-jobs.json`/`platform-jobs.json` et les scripts de job déchiffrables via `CryptoService.decryptIfEncrypted`, exactement comme n'importe quel fichier de configuration ou d'application du kernel — voir [operations/task-scheduling-system-v24-2026-12-03.md](../operations/task-scheduling-system-v24-2026-12-03.md) et [developer/task-scheduler-guide-v25-2026-12-03.md](../developer/task-scheduler-guide-v25-2026-12-03.md).
 
 ```mermaid
 flowchart TD
@@ -328,7 +328,7 @@ flowchart TD
 
 **`PAYOS_LICENSE_DEV_MODE` — la même variable que le kernel, un seul interrupteur pour tout le process.** `LicenseValidatorProvider` gagne `createAuthenticityOnly()`, qui lit exactement le même système property/variable d'environnement que `create()` (§3) : absent ou `true` (défaut) sélectionne `DevLicenseValidator` (no-op complet, `CryptoService` reste sans clé), `false` sélectionne le vrai `LicenseAuthenticityValidator`. Il n'existe pas de bascule séparée pour TSS — un déploiement qui active la licence pour le kernel l'active aussi pour tout TSS standalone colocalisé sur le même hôte/la même variable d'environnement.
 
-Voir aussi [operations/task-scheduling-system-v23-2026-11-30.md](../operations/task-scheduling-system-v23-2026-11-30.md) (procédure opérateur) et [configuration/task-scheduling-system-v13-2026-11-30.md](../configuration/task-scheduling-system-v13-2026-11-30.md) (référence des variables).
+Voir aussi [operations/task-scheduling-system-v24-2026-12-03.md](../operations/task-scheduling-system-v24-2026-12-03.md) (procédure opérateur) et [configuration/task-scheduling-system-v14-2026-12-03.md](../configuration/task-scheduling-system-v14-2026-12-03.md) (référence des variables).
 
 ---
 
@@ -339,4 +339,4 @@ Voir aussi [operations/task-scheduling-system-v23-2026-11-30.md](../operations/t
 - [build-and-release/license-validator-mode-v1-2026-10-31.md](../build-and-release/license-validator-mode-v1-2026-10-31.md) — bascule dev/prod côté build/déploiement.
 - [operations/bundle-encryption.md](../operations/bundle-encryption.md) / [cli-tools/edc.md](../cli-tools/edc.md) — intégration côté `payosv2-packer`.
 - [configuration/editor-secret-service.md](../configuration/editor-secret-service.md) — repli vault et variables d'environnement partagées.
-- [operations/task-scheduling-system-v23-2026-11-30.md](../operations/task-scheduling-system-v23-2026-11-30.md) / [developer/task-scheduler-guide-v24-2026-12-02.md](../developer/task-scheduler-guide-v24-2026-12-02.md) — §17 : validation de licence et déchiffrement côté TSS standalone.
+- [operations/task-scheduling-system-v24-2026-12-03.md](../operations/task-scheduling-system-v24-2026-12-03.md) / [developer/task-scheduler-guide-v25-2026-12-03.md](../developer/task-scheduler-guide-v25-2026-12-03.md) — §17 : validation de licence et déchiffrement côté TSS standalone.

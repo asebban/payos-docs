@@ -1,10 +1,10 @@
 Created: 2026-10-06
-Last updated: 2026-12-02
-Version: 24 — supersedes v23: documents the new `$Queue` binding (§3) — job scripts can now publish via the same Transactional Outbox `QueueBinding` API scripts use, backed by `$DB` (tenant-scoped job) or `$PlatformDB` (platform-level job) as the atomicity session; added a `getQueue()` row to the `context` argument table (§6). v23's own fix (`TSS_DB_VENDOR`/`dbVendor` resolving to Quartz's `PostgreSQLDelegate`) still applies.
+Last updated: 2026-12-03
+Version: 25 — supersedes v24: documents the new `$Rules` binding (§3) — job scripts can now evaluate a TSS-local, per-tenant compiled Drools rule base, entirely independent from the kernel's own per-application `$Rules` (see [rule-engine-usage-v1-2026-12-03.md](rule-engine-usage-v1-2026-12-03.md)); added a `getRules()` row to the `context` argument table (§6), and `rules`/`platform-rules` directories to §2's jobs-root layout. v24's own `$Queue` binding still applies.
 
 # Task Scheduling System: developer guide
 
-A self-contained, start-to-finish guide to writing and configuring job scripts for the Task Scheduling System (`payos-job-scheduler`, "TSS") — a Quartz-backed, clustered scheduler that fires your script on a cron schedule, separate from the HTTP/TCP/queue request path the rest of this guide otherwise covers. This page covers everything you need as a developer: how to configure TSS itself, where your job's own configuration lives, every field your script's `execute(context)` function can use, a realistic batch-job example, and what happens to an execution that your script never even gets to run. The condensed config-key reference (for a quick lookup once you already know this material) is [configuration/task-scheduling-system-v13-2026-11-30.md](../configuration/task-scheduling-system-v13-2026-11-30.md); the full day-2 operational picture (clustering, deployment modes, starting/stopping) is [operations/task-scheduling-system-v23-2026-11-30.md](../operations/task-scheduling-system-v23-2026-11-30.md).
+A self-contained, start-to-finish guide to writing and configuring job scripts for the Task Scheduling System (`payos-job-scheduler`, "TSS") — a Quartz-backed, clustered scheduler that fires your script on a cron schedule, separate from the HTTP/TCP/queue request path the rest of this guide otherwise covers. This page covers everything you need as a developer: how to configure TSS itself, where your job's own configuration lives, every field your script's `execute(context)` function can use, a realistic batch-job example, and what happens to an execution that your script never even gets to run. The condensed config-key reference (for a quick lookup once you already know this material) is [configuration/task-scheduling-system-v14-2026-12-03.md](../configuration/task-scheduling-system-v14-2026-12-03.md); the full day-2 operational picture (clustering, deployment modes, starting/stopping) is [operations/task-scheduling-system-v24-2026-12-03.md](../operations/task-scheduling-system-v24-2026-12-03.md).
 
 ## 1. Configuring TSS itself (`tss-config.json`)
 
@@ -35,7 +35,7 @@ TSS's own isolated schema (Quartz's own `QRTZ_*` tables, plus `tss_job_execution
 | `TSS_MAX_CONCURRENT_EXECUTIONS_PER_TENANT` | `maxConcurrentExecutionsPerTenant` | `0` (disabled) | Global default for the per-tenant concurrency quota — §8 covers this in full. |
 | `TSS_MAX_PARALLEL_WORKERS_PER_JOB` | `maxParallelWorkersPerJob` | `4` | Ceiling on how many worker threads a single `$Parallel.forEach` call may use to fan a **single execution's own batch** out — a completely different knob from the per-tenant quota above: that one limits how many whole job executions a tenant may have running at once, this one limits how much fan-out happens *inside* one of them. See §4. |
 | `TSS_METRICS_HTTP_PORT` | `metricsHttpPort` | `0` (disabled) | **Standalone mode only** — see §12 for why. A positive value starts a tiny Prometheus scrape HTTP server on that port. |
-| `TSS_HOT_RELOAD_ENABLED` | `hotReloadEnabled` | `true` | Applies your edits to `jobs.json`/`custom-jobs.json`/`platform-jobs.json` (new job, cron expression, `parallelizable`, `arguments`, removed job) about 2 s after you save, without restarting TSS. A brand-new tenant still needs a restart. See [operations §Changing jobs without a restart](../operations/task-scheduling-system-v23-2026-11-30.md#changing-jobs-without-a-restart). |
+| `TSS_HOT_RELOAD_ENABLED` | `hotReloadEnabled` | `true` | Applies your edits to `jobs.json`/`custom-jobs.json`/`platform-jobs.json` (new job, cron expression, `parallelizable`, `arguments`, removed job) about 2 s after you save, without restarting TSS. A brand-new tenant still needs a restart. See [operations §Changing jobs without a restart](../operations/task-scheduling-system-v24-2026-12-03.md#changing-jobs-without-a-restart). |
 
 ### Full `tss-config.json` example
 
@@ -69,7 +69,7 @@ TSS's own isolated schema (Quartz's own `QRTZ_*` tables, plus `tss_job_execution
 | Key | JSON field | Default | Effect |
 | --- | --- | --- | --- |
 | `TSS_JOBS_ROOT_DIR` | `rootDir` | `jobs` | The directory TSS walks for your job definitions — §2 covers its exact layout. Resolved relative to `--scheduler-base-dir`. |
-| `TSS_PAYOS_CONFIG_FILE` | `payosConfigFile` | `payos.json` | The PayOS config file TSS reads your tenant's database credentials from — **standalone mode only**. Tenants contributed by a PayOS config loader plugin (e.g. `tenant-config-loader-database`, which declares tenants from a registry table in the platform database) are picked up too, exactly as the runtime sees them — see the [operations guide](../operations/task-scheduling-system-v23-2026-11-30.md#tenant-and-platform-database-resolution). In embedded mode (TSS running inside `payos-runtime`), this is never read; TSS reuses the host's already-loaded tenant configuration directly, so this key has no effect there at all. |
+| `TSS_PAYOS_CONFIG_FILE` | `payosConfigFile` | `payos.json` | The PayOS config file TSS reads your tenant's database credentials from — **standalone mode only**. Tenants contributed by a PayOS config loader plugin (e.g. `tenant-config-loader-database`, which declares tenants from a registry table in the platform database) are picked up too, exactly as the runtime sees them — see the [operations guide](../operations/task-scheduling-system-v24-2026-12-03.md#tenant-and-platform-database-resolution). In embedded mode (TSS running inside `payos-runtime`), this is never read; TSS reuses the host's already-loaded tenant configuration directly, so this key has no effect there at all. |
 
 ### Running TSS locally to try your script
 
@@ -86,7 +86,7 @@ java -jar target/payos-job-scheduler-<version>-standalone.jar --scheduler-base-d
   trigger --tenant acme-corp --script jobs/reconciliation.js
 ```
 
-Use `--platform` instead of `--tenant` for a platform-level job, and `list` to see every scheduled job with its next fire time. The same operations exist as a secured HTTP endpoint — see [operations §Administration](../operations/task-scheduling-system-v23-2026-11-30.md#administration-manual-trigger-sync-and-list).
+Use `--platform` instead of `--tenant` for a platform-level job, and `list` to see every scheduled job with its next fire time. The same operations exist as a secured HTTP endpoint — see [operations §Administration](../operations/task-scheduling-system-v24-2026-12-03.md#administration-manual-trigger-sync-and-list).
 
 `--scheduler-base-dir` is the one directory everything else (`tss-config.json`, `jobs/`, your script files, the PayOS config file) is resolved relative to. For local testing, H2 works fine as `TSS_DB_VENDOR` (or just omit it).
 
@@ -97,10 +97,14 @@ Every job TSS can fire is declared in one of three file types, all under `TSS_JO
 ```
 jobs/
 ├── platform-jobs.json              ← platform-level jobs (no tenant owner)
+├── platform-rules/                 ← shared .drl files, folded into every tenant's $Rules too
+│   └── *.drl
 ├── template.json                   ← optional model for a new tenant's jobs.json
 ├── acme-corp/
 │   ├── jobs.json                   ← acme-corp's own jobs, editor-provided baseline
-│   └── custom-jobs.json            ← acme-corp's own overrides/additions (optional)
+│   ├── custom-jobs.json            ← acme-corp's own overrides/additions (optional)
+│   └── rules/                      ← acme-corp's own .drl files for $Rules (optional)
+│       └── *.drl
 └── beta-inc/
     └── jobs.json
 ```
@@ -108,8 +112,9 @@ jobs/
 - **One subdirectory per tenant**, named exactly as the tenant id. TSS walks every immediate subdirectory of the jobs root and treats each as a tenant — a directory literally named `platform` is rejected (that name is reserved).
 - **`jobs.json`** — a tenant's own baseline job set. This is where you register a new job for a tenant in the normal case.
 - **`custom-jobs.json`** (optional, same directory) — for overriding or adding to what `jobs.json` already declares, without editing that file directly. Loaded *after* `jobs.json`; a matching `scriptPath` is replaced, a new one is added. Every entry here must declare a `tenant` field matching the directory exactly, or it's rejected.
-- **`template.json`** (optional, at the jobs root) — the model for new tenants. At startup, hot reload and `sync`, TSS creates `jobs/<tenantId>/` for every tenant declared in the PayOS configuration (`multitenancy.tenants`) that doesn't have one yet, with a `jobs.json` made from this file, every `{{tenantId}}` replaced by that tenant's id (e.g. `"arguments": {"folder": "/exports/{{tenantId}}"}`) — so declaring a tenant in PayOS is enough to give it its default jobs. An existing tenant directory is never touched, and editing `template.json` later doesn't change tenants already created. The new tenant's jobs are scheduled at the next restart (§ operations, [Safety rules](../operations/task-scheduling-system-v23-2026-11-30.md#safety-rules)).
+- **`template.json`** (optional, at the jobs root) — the model for new tenants. At startup, hot reload and `sync`, TSS creates `jobs/<tenantId>/` for every tenant declared in the PayOS configuration (`multitenancy.tenants`) that doesn't have one yet, with a `jobs.json` made from this file, every `{{tenantId}}` replaced by that tenant's id (e.g. `"arguments": {"folder": "/exports/{{tenantId}}"}`) — so declaring a tenant in PayOS is enough to give it its default jobs. An existing tenant directory is never touched, and editing `template.json` later doesn't change tenants already created. The new tenant's jobs are scheduled at the next restart (§ operations, [Safety rules](../operations/task-scheduling-system-v24-2026-12-03.md#safety-rules)).
 - **`platform-jobs.json`** (optional, at the jobs root, not nested in any tenant directory) — jobs with no tenant owner at all. Only `platform-jobs.json` jobs get the read+write `$PlatformDB`; every tenant job's `$PlatformDB` is read-only (§3). A platform-level job also never gets `$Parallel` at all — see §4.
+- **`rules/*.drl`** (optional, per tenant directory) and **`platform-rules/*.drl`** (optional, at the jobs root) — back `$Rules`, entirely independent of the kernel's own per-application rule bases and of `jobs.json`/`custom-jobs.json` themselves (a tenant with no job entries at all can still have a compiled rule base, and vice versa). See §3's `$Rules` entry for the full picture, including how `platform-rules` is folded into every tenant's own merged rule base.
 
 Only `implementation.type: "script"` entries are loaded — a Java-class job is not a supported entry type. Each entry's `triggers` array is parsed independently per trigger `id`: an entry with an unknown trigger type, an invalid option, two triggers sharing an `id`, or the old single `trigger: {...}` object (removed, not deprecated — see below) is rejected as a whole, with a warning naming the problem; every other entry in the same file still loads.
 
@@ -160,11 +165,11 @@ Every job can declare any number of triggers, of any mix of the six types below 
 | `cron` | `expression` (required, standard Quartz cron syntax), `timeZone` (default: the server's) | Temporal — Quartz itself tracks the schedule. |
 | `interval` | `every` (required, ISO-8601 duration, at least `PT1S`) | Temporal. |
 | `once` | `at` (required, ISO-8601 date-time). A date already in the past is never scheduled. | Temporal. |
-| `manual` | `enabled` (default `true`), `allowArguments` (default `false`) | Event-driven — fires on a CLI/admin-endpoint request, see the [operations guide §Administration](../operations/task-scheduling-system-v23-2026-11-30.md#administration-manual-trigger-sync-and-list). |
+| `manual` | `enabled` (default `true`), `allowArguments` (default `false`) | Event-driven — fires on a CLI/admin-endpoint request, see the [operations guide §Administration](../operations/task-scheduling-system-v24-2026-12-03.md#administration-manual-trigger-sync-and-list). |
 | `queue` | `destination` (required), `attributeFilter` (object, default: no filter), `maxPayloadBytes` (default `65536`) | Event-driven — fires on a broker message, see **`queue`** below. |
 | `dependency` | `upstream` (required, array of this tenant's job ids, or `platform:<id>` for a platform job), `on` (`SUCCESS` or `COMPLETED`, default `SUCCESS`), `maxAge` (ISO-8601 duration, default: no limit) | Event-driven — fires once every upstream job has completed, see **`dependency`** below. |
 
-A temporal trigger's schedule lives in Quartz itself, exactly like the old single `cronExpression` field did; an event-driven one (`manual`/`queue`/`dependency`) is started and stopped by each node of the cluster to match what's declared, and typically takes effect everywhere within `eventTriggerRefreshSeconds` (default 30 s — [configuration reference](../configuration/task-scheduling-system-v13-2026-11-30.md)) of a change, not instantly.
+A temporal trigger's schedule lives in Quartz itself, exactly like the old single `cronExpression` field did; an event-driven one (`manual`/`queue`/`dependency`) is started and stopped by each node of the cluster to match what's declared, and typically takes effect everywhere within `eventTriggerRefreshSeconds` (default 30 s — [configuration reference](../configuration/task-scheduling-system-v14-2026-12-03.md)) of a change, not instantly.
 
 ```json
 {
@@ -192,7 +197,7 @@ A temporal trigger's schedule lives in Quartz itself, exactly like the old singl
 
 #### `queue` — fire on a broker message
 
-TSS connects to its own message broker, entirely independent of any queue connection the host PayOS application may already have (configured separately — see the [configuration reference](../configuration/task-scheduling-system-v13-2026-11-30.md#queue-block--tsss-own-broker-connection)); a `queue` trigger does nothing at all, and the job simply never fires that way, until an operator configures it.
+TSS connects to its own message broker, entirely independent of any queue connection the host PayOS application may already have (configured separately — see the [configuration reference](../configuration/task-scheduling-system-v14-2026-12-03.md#queue-block--tsss-own-broker-connection)); a `queue` trigger does nothing at all, and the job simply never fires that way, until an operator configures it.
 
 - **`destination`** (required) — the queue/subject name. **A given destination is shared by one durable, cluster-wide consumer group**: several of your own cluster's nodes subscribing to it share the incoming load rather than each seeing every message (so the trigger still fires exactly once per message, cluster-wide) — but for the same reason, **two different jobs that both declare a `queue` trigger on the same destination also share that destination's messages between them**, each message going to only one of the two, never both. Give each job its own destination unless you specifically want several jobs to split one stream's load. **Naming is connector-specific — confirmed against a real broker, 2026-11-15**: `queue-service-nats` only accepts letters, digits, `_` and `-` (it uses `destination` directly as the JetStream stream name, which cannot contain `.`) — a dotted, subject-hierarchy name otherwise idiomatic for NATS (`payments.settled`) is rejected when the trigger tries to start (logged, retried, never fatal — same as any other failure to start). Use `payments-settled`-style names with this connector.
 - **`attributeFilter`** (optional object) — every entry must match a metadata attribute on the message exactly, or the message is acknowledged without firing the job (so it's never redelivered for not matching).
@@ -216,7 +221,7 @@ Every execution, whatever fired it, gets a `$Trigger` binding (`TriggerBinding`)
 | `getType()` / `getId()` | The firing trigger's declared `type`/`id` (e.g. `"queue"` / `"on-settled"`). |
 | `getEventId()` | An id identifying the event — the broker message's id for `queue`, the upstream `fireInstanceId` that completed the set for `dependency`, a generated UUID for `manual`. |
 | `getTriggeredBy()` | `"queue:<destination>"`, `"dependency:<upstreamKey>"`, or the calling user/principal for `manual`. |
-| `getPayload()` | The message payload for `queue`; the `arguments` passed to a manual trigger (see the [operations guide §Administration](../operations/task-scheduling-system-v23-2026-11-30.md#administration-manual-trigger-sync-and-list)); absent for `dependency`. |
+| `getPayload()` | The message payload for `queue`; the `arguments` passed to a manual trigger (see the [operations guide §Administration](../operations/task-scheduling-system-v24-2026-12-03.md#administration-manual-trigger-sync-and-list)); absent for `dependency`. |
 | `getAttributes()` | The message's metadata, for `queue`; absent otherwise. |
 | `getUpstream()` | For `dependency` only — one entry per upstream job, in declaration order: `job`, `fireInstanceId`, `outcome`, `completedAt`, `completions` (how many times it completed since this job last fired). |
 
@@ -420,6 +425,39 @@ function execute(context) {
 
 `subscribe(...)`/`connect(...)`/`disconnect()` are not exposed here either, for the same reason API scripts don't get them: a subscription's lifetime must match the process, not one job execution. A job reacting to queue messages should declare a `queue`-type event trigger instead (§2 above) or use a dedicated `payos-server-queue` consumer, not an inline `$Queue.subscribe(...)` from script code.
 
+### `$Rules` — evaluating TSS's own compiled rules
+
+Always bound, for every job, tenant-scoped or platform-level alike — same single-method surface as the kernel's own `$Rules` for API scripts (`JobRulesBinding`, documented in full at [rule-engine-usage-v1-2026-12-03.md](rule-engine-usage-v1-2026-12-03.md) and [rule-engine-design-v1-2026-12-03.md](../architecture/rule-engine-design-v1-2026-12-03.md)):
+
+```javascript
+var results = $Rules.evaluate(facts);
+```
+
+`facts` is an array of plain objects, `{ type, attributes }` — `type` names a fact type `declare`d in a `.drl` file, `attributes` is that fact's field values. `$Rules.evaluate(...)` returns the same array shape with each fact's `attributes` updated by whichever rules fired.
+
+**Entirely independent of the kernel's own `RuleEngines`** (keyed by application id, resolved per API-script app) — this is TSS's own registry (`TssRuleEngines`), keyed by tenant, backed by its own `jobs/<tenantId>/rules/*.drl` + `jobs/platform-rules/*.drl` files (§2), compiled through the same `IRuleEngine`/`IRuleEngineFactory` SPI and connector jar (e.g. `payos-rule-engine-drools`) the kernel uses, but through TSS's own independent lookup — the two never share a compiled rule base, even for the same tenant. A platform-level job gets the platform-rules-only engine; a tenant-scoped job gets that tenant's own `.drl` files merged with `platform-rules`.
+
+```javascript
+// jobs/reconciliation.js
+function execute(context) {
+    var facts = [
+        { type: "SettlementFact", attributes: { amount: 15000, currency: "MAD", flagged: false } }
+    ];
+    var results = $Rules.evaluate(facts);
+    if (results[0].attributes.flagged) {
+        $Logger.warn("settlement flagged by $Rules: {}", JSON.stringify(results[0].attributes));
+    }
+}
+```
+
+**Disabled by default.** `$Rules.evaluate(facts)` is a pass-through no-op (returns `facts` unchanged) until an operator configures a TSS rule-engine type (`TSS_RULE_ENGINE_TYPE`/`ruleEngineType` under the `rules` block — see the [configuration reference](../configuration/task-scheduling-system-v14-2026-12-03.md#rules-block--rule-engine-tss-local-rules)) **and** the matching connector jar is reachable — in embedded mode, that means an actual classpath dependency of `payos-runtime` itself (dropping it into `service-adapters-dir` is not enough — TSS's own `ServiceLoader` lookup never sees that directory), or `TSS_RULE_ADAPTERS_DIR`/`ruleAdaptersDir` pointing at a directory of its own.
+
+**Fault isolation is per tenant (or per `platform-rules`), not boot-hard.** A `.drl` compile failure for one tenant never aborts TSS startup and never affects any other tenant — unlike the kernel's own deliberate "a bad `.drl` fails the whole application's boot" choice. `$Rules` simply stays on that tenant's previous compiled rule base (or stays a no-op, if it never had one) until the next successful hot reload, logged clearly at `warn`. This applies identically at startup and on every hot reload — there is no boot-vs-reload distinction here, matching TSS's own established "a secondary subsystem never takes down the whole scheduler" philosophy (the same one a malformed `custom-jobs.json` or a failing quota check already follow).
+
+**Hot reload.** Editing a `.drl` file under `rules/` or `platform-rules/` recompiles that tenant's (or the platform's) merged rule base the same ~2s after you save as a `jobs.json` edit — no restart needed, same mechanism as §1's `TSS_HOT_RELOAD_ENABLED`.
+
+Not available to `$Parallel` workers (§4) — only `$Logger` and `$PlatformDB` are ambiently available inside `fn`; call `$Rules.evaluate(...)` in the calling script before or after the batch, not from inside a worker function.
+
 ## 4. `$Parallel` — processing a batch concurrently
 
 A tenant-scoped job can fan a batch of items out across a small, bounded pool of worker threads, all within the one job execution, without the script itself ever creating a thread — that capability is deliberately not exposed to any PayOS script, tenant-scoped or not, for PCI-DSS reasons. `$Parallel` is the safe primitive that gives you the benefit (processing many items at once instead of one at a time in a loop) without that risk: every thread is created and owned entirely by TSS's own host code, never by your script.
@@ -582,6 +620,7 @@ Each batch is its own transaction — a crash after batch 3 of 10 leaves the fir
 | `getPlatformDb()` | `$PlatformDB` binding, or `null` | `null` only if no platform database is configured at all for this deployment. See §3. |
 | `getParallel()` | `$Parallel` binding, or `null` | `null` for a platform-level job. See §4. |
 | `getQueue()` | `$Queue` binding, or `null` | `null` only if no queue client is configured for this process at all. See §3. |
+| `getRules()` | `$Rules` binding | Never `null` — `evaluate(facts)` is a pass-through no-op when no TSS rule engine is configured, or no compiled rule base applies to this execution. See §3. |
 | `getArguments()` | object | This job's declared `arguments` — never `null`, an empty object when none are declared. See §6.1. |
 
 **Call these as methods.** The scripting engine exposes `context`'s Java methods, not bean-style properties: `context.getTenantId()` works, `context.tenantId` is `undefined` — so is `context.arguments`, which is a common slip with §6.1.
@@ -780,12 +819,12 @@ A successful check also unwraps the license's `key_envelope` AES key and install
 1. **Every JSON file standalone TSS reads can now reference a `${VAR}`/`${VAR:-default}`/`${VAR:?message}`/`${file:/path}`/`${config:a.b}` token** instead of a literal value — `tss-config.json`, `jobs.json`/`custom-jobs.json`/`platform-jobs.json`, and the PayOS config file this module reads for tenant/platform database settings, resolved via the exact same `EnvVarResolver` the kernel's own `ConfigLoader` uses (see [configuration/env-var-resolution.md](../configuration/env-var-resolution.md)). This supersedes §1's and §6.1's earlier statements above that these files never expand placeholders. `template.json`'s own `{{tenantId}}` substitution is a separate, earlier step — see §2 — and the two never collide: `{{tenantId}}` is substituted once, into the materialized `jobs.json` text, before `${...}` tokens in that same text are ever resolved.
 2. **Every one of those files, plus every job script (`.js`) `FileSystemScriptLoader` reads, can be shipped encrypted** with `payosv2-packer` (`P8G2` AES/GCM), decrypted via `CryptoService.decryptIfEncrypted` before being parsed/loaded. In dev mode (no license check), `CryptoService` has no key, so an actually-encrypted file fails to load with "Encryption key not configured" — the same failure mode the kernel has without a license.
 
-Full mechanism: [architecture/license-validation-architecture-v5-2026-11-20.md §17](../architecture/license-validation-architecture-v5-2026-11-20.md#17-payos-job-scheduler-tss-standalone--licenseauthenticityvalidator). Operator procedure (preparing the license file and environment variables for a deployment): [operations guide](../operations/task-scheduling-system-v23-2026-11-30.md#license-validation-checked-before-any-configuration-file).
+Full mechanism: [architecture/license-validation-architecture-v5-2026-11-20.md §17](../architecture/license-validation-architecture-v5-2026-11-20.md#17-payos-job-scheduler-tss-standalone--licenseauthenticityvalidator). Operator procedure (preparing the license file and environment variables for a deployment): [operations guide](../operations/task-scheduling-system-v24-2026-12-03.md#license-validation-checked-before-any-configuration-file).
 
 ## Next
 
-- [Configuration: Task Scheduling System](../configuration/task-scheduling-system-v13-2026-11-30.md) — condensed config-key reference, for a quick lookup once you know this material.
-- [Operations: Task Scheduling System](../operations/task-scheduling-system-v23-2026-11-30.md) — deployment modes, clustering, starting/stopping, operational troubleshooting.
+- [Configuration: Task Scheduling System](../configuration/task-scheduling-system-v14-2026-12-03.md) — condensed config-key reference, for a quick lookup once you know this material.
+- [Operations: Task Scheduling System](../operations/task-scheduling-system-v24-2026-12-03.md) — deployment modes, clustering, starting/stopping, operational troubleshooting.
 - [Architecture: Task Scheduling System class diagram](../architecture/job-scheduler-class-diagram-v25-2026-11-30.md) — internal design, every production class (French).
 - [Architecture: License validation, §17](../architecture/license-validation-architecture-v5-2026-11-20.md#17-payos-job-scheduler-tss-standalone--licenseauthenticityvalidator) — `LicenseAuthenticityValidator`'s own design, in full.
 - [Data access](data-access.md) / [Platform database usage](platform-database-usage.md) — the same `$DB`/`$PlatformDB` concepts as used by API scripts, for comparison.

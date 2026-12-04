@@ -100,7 +100,7 @@ above — no `subscribe(...)`, no `connect(...)`/`disconnect()`. See `IQueueClie
 
 ## TSS job scripts also get `$Queue`
 
-A Task Scheduling System job script (`payos-job-scheduler`) gets this exact same `QueueBinding` as `$Queue`, with one difference: there is no `atomicityScope` to resolve there, so the Transactional Outbox write goes through whichever database binding backs that execution's own write session instead — `$DB` for a tenant-scoped job, `$PlatformDB` for a platform-level one. Everything else above (the overload set, no `subscribe(...)`, the "nothing sent if the transaction doesn't commit" semantics) applies unchanged. See the [TSS developer guide §3](task-scheduler-guide-v24-2026-12-02.md#3-db-platformdb-and-queue--the-full-binding-surface).
+A Task Scheduling System job script (`payos-job-scheduler`) gets this exact same `QueueBinding` as `$Queue`, with one difference: there is no `atomicityScope` to resolve there, so the Transactional Outbox write goes through whichever database binding backs that execution's own write session instead — `$DB` for a tenant-scoped job, `$PlatformDB` for a platform-level one. Everything else above (the overload set, no `subscribe(...)`, the "nothing sent if the transaction doesn't commit" semantics) applies unchanged. See the [TSS developer guide §3](task-scheduler-guide-v25-2026-12-03.md#3-db-platformdb-and-queue--the-full-binding-surface).
 
 ## Registration
 

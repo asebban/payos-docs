@@ -38,10 +38,11 @@ Quick reference for the `$` bindings injected into API scripts. Full explanation
 | `$WebHooks` | webhooks | `WebhookHooksProxy` | [webhooks-and-hooks.md](../developer/webhooks-and-hooks.md) |
 | `$Connector` | connector framework | `ConnectorBinding` (gated on `PayOSConfig.getConnectorRegistry()`; **wired into `BootServer` since 2026-07-27** via `ConnectorFrameworkInitializer` — absent only when no connectors are configured/found) | [scripting-bindings.md](../developer/scripting-bindings.md), [connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md) |
 | `$Notification` | notification-service | `NotificationBinding` (gated on `PayOSConfig.getNotificationServiceFactory()`) | [scripting-bindings.md](../developer/scripting-bindings.md), [notification-service.md](../configuration/notification-service.md) |
+| `$Rules` | rule-engine | `RulesBinding` (wraps `IRuleEngine` via `RuleEngines.resolve(appId)`; exposes `evaluate(facts)` only; **pass-through no-op**, not an exception, when no rule engine is compiled for this app — unlike `$Topic`) | [rule-engine-usage-v1-2026-12-03.md](../developer/rule-engine-usage-v1-2026-12-03.md), [rule-engine-design-v1-2026-12-03.md](../architecture/rule-engine-design-v1-2026-12-03.md) |
 
 ## Task Scheduling System job scripts
 
-Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller set of bindings, plus a `context` argument passed to their `execute(context)` function. None of the API-script bindings above (`$Request`, `$Response`, `$Api`, ...) exist there. Full explanations are in the [TSS developer guide](../developer/task-scheduler-guide-v24-2026-12-02.md).
+Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller set of bindings, plus a `context` argument passed to their `execute(context)` function. None of the API-script bindings above (`$Request`, `$Response`, `$Api`, ...) exist there. Full explanations are in the [TSS developer guide](../developer/task-scheduler-guide-v25-2026-12-03.md).
 
 | Binding | Present when | Purpose |
 | --- | --- | --- |
@@ -52,8 +53,9 @@ Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller 
 | `$Logger` | Always | `info`/`warn`/`error`/`debug`; lines of a tenant job are tagged with its tenant. |
 | `$Metrics` | Always | `record(name, type, value, unit, tags)` (`JobMetricsBinding`) — custom Prometheus metric, tags masked via `SensitiveFieldMasker`. |
 | `$Insight` | Always | `emit(insight)` (`JobInsightBinding`) — business/usage insight via the Analytics facade (`"job_insight_emitted"`), payload masked via `SensitiveFieldMasker`; silent no-op for a platform-level job (no tenant). |
+| `$Rules` | Always | `evaluate(facts)` (`JobRulesBinding`, wraps `IRuleEngine` via TSS's own `TssRuleEngines#resolve(tenantId)`) — entirely independent of the kernel's own per-application `$Rules`/`RuleEngines`; backed by `jobs/<tenantId>/rules/*.drl` + `jobs/platform-rules/*.drl`, never the kernel's app-scoped rule base. **Pass-through no-op**, not an exception, when no TSS rule engine is configured or no compiled rule base applies — same convention as the kernel's own `$Rules`. |
 | `$Trigger` | Always | What caused this execution (`TriggerBinding`): `getType()`/`getId()` always set (`"cron"`/`"nightly"`, `"manual"`/`"manual"`...); `getEventId()`/`getTriggeredBy()`/`getPayload()`/`getAttributes()`/`getUpstream()` only for an event-driven firing (`manual`/`queue`/`dependency`) — `null` for a `cron`/`interval`/`once` firing. |
-| `context` (argument of `execute`) | Always | `getJobId()`, `getTenantId()`, `getScriptPath()`, `getFiredAt()`, `getArguments()` (the job's `arguments` object from `jobs.json`, stored in the scheduler and identical on every node), plus `getDb()`, `getPlatformDb()`, `getParallel()`, `getQueue()`, `getLogger()`, `getMetrics()`, `getInsight()`. |
+| `context` (argument of `execute`) | Always | `getJobId()`, `getTenantId()`, `getScriptPath()`, `getFiredAt()`, `getArguments()` (the job's `arguments` object from `jobs.json`, stored in the scheduler and identical on every node), plus `getDb()`, `getPlatformDb()`, `getParallel()`, `getQueue()`, `getRules()`, `getLogger()`, `getMetrics()`, `getInsight()`. |
 
 ## Java interop
 

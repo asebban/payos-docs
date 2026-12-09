@@ -71,7 +71,7 @@ HTTP, TCP, and Queue transports.
 deduplication, retry policy, execution-state persistence, and DLQ/terminal-state routing —
 none of which the SPI connector above has any concept of. Wired into `BootServer` since
 2026-07-27 via `ConnectorFrameworkInitializer`.
-See [configuration/connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md).
+See [configuration/connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md).
 
 **Extension**
 : A Java library JAR placed in `extensions-dir` whose classes become callable from

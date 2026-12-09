@@ -218,6 +218,8 @@ Référence complète : [configuration/servers.md §Required: register the outbo
 }
 ```
 
+> Un troisième module suit exactement ce même mécanisme en dehors du périmètre `$Audit`/`$Queue` de ce guide : `payos-connector-terminal-routing-store-database` (le store DLQ/terminal-routing durable du framework connector), avec sa propre `mappings/PayosConnectorTerminalRouting.hbm.xml`. Voir [configuration/connector-framework-parameters-v5-2026-12-09.md §10.1](../configuration/connector-framework-parameters-v5-2026-12-09.md#101-durable-terminal-routing-store-2026-12-08) pour le détail.
+
 ## 7. Étape 5 — Déclarer `atomicityScope` dans `mappings.json`
 
 Champ **par méthode**, résolu une seule fois au chargement — exactement comme `roles`, mais sans repli au niveau URI :

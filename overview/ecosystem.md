@@ -19,6 +19,7 @@ and the **tooling / build coordination** modules.
 | `secret-service-filesystem` | `ma.s2m.payos:secret-service-filesystem` | Service | File-based `ISecretProvider` (AES-256-GCM, type `filesystem`). |
 | `secret-service-vault` | `ma.s2m.payos:secret-service-vault` | Service | HashiCorp Vault `ISecretProvider` (KV v2, type `vault`). |
 | `session-service-redis` | `ma.s2m.payos:session-service-redis` | Service | Redis `ISessionStore` implementation — distributed OIDC session storage (type `redis`). |
+| `payos-connector-terminal-routing-store-database` | `ma.s2m.payos:payos-connector-terminal-routing-store-database` | Service | Database `IConnectorTerminalRoutingStore` implementation — durable connector DLQ/terminal-routing evidence (type `database`). |
 | `payos-notification-api` | `ma.s2m.payos:payos-notification-api` | Service (API) | The notification-service SPI and model types (`INotificationServiceFactory`). |
 | `payos-service-notification` | `ma.s2m.payos:payos-service-notification` | Service | Default `INotificationServiceFactory` implementation (`$Notification`). |
 | `payos-connector-sdk` | `ma.s2m.payos:connector-sdk` | Service (API) | Business/payment connector SDK contract — `IConnector`, `AbstractConnector`. Wired into `BootServer` since 2026-07-27. |
@@ -51,6 +52,7 @@ and the **tooling / build coordination** modules.
                             ─ secret-service-filesystem
                             ─ secret-service-vault
                             ─ session-service-redis
+                            ─ payos-connector-terminal-routing-store-database
               │                    │            │
               └──────────┬─────────┴────────────┘
                          ▼

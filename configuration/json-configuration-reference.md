@@ -1230,7 +1230,7 @@ Ces quatre clés (`connectors`, `connectors[].type/name/jar/parameters`) sont de
 
 Les JARs eux-mêmes sont scannés dans `<runtimeBaseDir>/connectors/`. Chaque tenant déclaré dans [3.4 `multitenancy`](#34-multitenancy) voit la même liste de connecteurs partagée (pas de `connectors.json` par tenant aujourd'hui) ; en l'absence de multitenancy, un tenant `"default"` unique est utilisé.
 
-Pour la couverture complète (résolution des credentials `${...}`, hot-reload, idempotence/déduplication plateforme, politique de retry, persistance de l'état d'exécution, routage DLQ, diagnostics), voir le document dédié : [connector-framework-parameters-v3-2026-08-11.md](connector-framework-parameters-v3-2026-08-11.md).
+Pour la couverture complète (résolution des credentials `${...}`, hot-reload, idempotence/déduplication plateforme, politique de retry, persistance de l'état d'exécution, routage DLQ, diagnostics), voir le document dédié : [connector-framework-parameters-v5-2026-12-09.md](connector-framework-parameters-v5-2026-12-09.md).
 
 ---
 

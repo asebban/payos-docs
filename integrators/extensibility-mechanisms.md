@@ -1525,7 +1525,7 @@ in §13.2 has any concept of. **Wired into `BootServer` since 2026-07-27** (ever
 declared in `multitenancy.tenants` shares the same connector list scanned from
 `<runtimeBaseDir>/connectors/`) — deployable today. To write one: [connector-developer/README.md](../connector-developer/README.md).
 Operator-facing configuration reference:
-[configuration/connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md).
+[configuration/connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md).
 
 ### 13.3 TCP plugins / new protocols
 

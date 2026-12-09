@@ -12,7 +12,7 @@ classloader hierarchy; the design rationale is in
 > already wired into `BootServer`. PayOS also has a separate, newer **connector framework** for
 > business/payment connectors invoked from scripts via `$Connector(...)`, configured through
 > `connectors.json` and a `META-INF/connector.properties` descriptor — see
-> [connector-framework-parameters-v3-2026-08-11.md] (connector-framework-parameters-v3-2026-08-11.md).
+> [connector-framework-parameters-v5-2026-12-09.md] (connector-framework-parameters-v5-2026-12-09.md).
 > Until 2026-08-11 the two mechanisms shared the word "connector"; the service-adapter loader was
 > renamed to remove that clash rather than continue documenting around it.
 

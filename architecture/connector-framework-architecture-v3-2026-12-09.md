@@ -3,8 +3,8 @@
 **Audience :** architectes, tech leads, contributeurs au kernel, auteurs de connecteurs tiers
 **Périmètre :** modules `payos-connector-api`, `payos-connector-sdk`, le SPI connecteur de `payos-foundation`, l'intégration runtime dans `payos` (kernel)
 **Created :** 2026-08-24
-**Dernière mise à jour :** 2026-09-07
-**Version :** v1
+**Dernière mise à jour :** 2026-12-09
+**Version :** v3
 
 ---
 
@@ -39,7 +39,7 @@ Quatre contraintes ont façonné l'architecture en quatre modules distincts :
 
 - **Le kernel ne doit dépendre que d'un contrat, jamais d'une implémentation** — un connecteur est un JAR tiers, potentiellement écrit par un partenaire, jamais compilé avec le kernel.
 - **Le SDK donné aux auteurs de connecteurs doit rester indépendant du kernel** — un connecteur ne doit jamais avoir accès, même transitivement, aux SPI internes du kernel (secrets, sécurité, scripting). Voir [§3](#3-payos-connector-api--le-contrat-partagé) et [§7](#7-graphe-de-dépendances-maven) pour comment cette contrainte a été obtenue sans dépendance circulaire.
-- **La plateforme, jamais le connecteur, décide de la déduplication, du retry et du routing d'erreur** — un connecteur exécute une opération et retourne un résultat ; il ne voit jamais les décisions de la plateforme autour de cette exécution. Voir [connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md) §6–§11 pour le détail exhaustif de ces règles.
+- **La plateforme, jamais le connecteur, décide de la déduplication, du retry et du routing d'erreur** — un connecteur exécute une opération et retourne un résultat ; il ne voit jamais les décisions de la plateforme autour de cette exécution. Voir [connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md) §6–§11 pour le détail exhaustif de ces règles.
 - **Le classloading est isolé par connecteur** — un connecteur A ne peut jamais voir les classes d'un connecteur B, même si les deux sont chargés dans le même processus.
 
 ---
@@ -74,7 +74,7 @@ flowchart TD
 | --- | --- | --- |
 | `payos-connector-api` | Le vocabulaire partagé — `IConnector` et les types qui traversent sa signature | `payos-connector-sdk`, `payos-foundation` |
 | `payos-connector-sdk` | Le kit de développement donné aux auteurs de connecteurs — classe de base, tests, certification, compatibilité | Les JARs connecteurs tiers, `payos` (kernel) |
-| `payos-foundation` (paquets `config.connector`, `connector.state`, `idempotency`) | Le contrat SPI que le kernel expose à ses propres backends pluggables pour l'état des connecteurs | `payos` (kernel), `idempotency-service-redis` |
+| `payos-foundation` (paquets `config.connector`, `connector.state`, `idempotency`) | Le contrat SPI que le kernel expose à ses propres backends pluggables pour l'état des connecteurs | `payos` (kernel), `idempotency-service-redis`, `payos-connector-terminal-routing-store-database`, `payos-connector-terminal-routing-store-filesystem` |
 | `payos` (kernel) | Le runtime — scan des JARs, cycle de vie, résolution `$Connector`, politiques de retry/dedup/routing, hot reload | Le processus PayOS en production |
 
 Cette structure à 4 modules est le résultat direct d'un refactoring (2026-08-24, voir [§7](#7-graphe-de-dépendances-maven)) qui a extrait `payos-connector-api` de `payos-connector-sdk` : avant ce changement, `payos-foundation` dépendait du SDK complet (y compris `AbstractConnector`, la certification, les outils de compatibilité) juste pour déclarer ses interfaces SPI côté kernel — un couplage qui polluait tous les autres consommateurs de `payos-foundation` (`secret-service-vault`, `secret-service-filesystem`, `payos-notification-connector`) avec des classes qu'ils n'utilisent jamais. Inverser la dépendance (SDK → foundation) aurait résolu ce problème mais en aurait créé un pire : tout connecteur tiers dépendant du SDK aurait alors traîné transitivement la totalité du SPI kernel (`ISecretProvider`, `ISecurityService`, `IScriptingEngine`...), rompant l'indépendance du SDK vis-à-vis du kernel. `payos-connector-api` résout la tension en portant uniquement le sous-ensemble minimal et auto-contenu dont les deux côtés ont besoin.
@@ -92,7 +92,7 @@ Module racine du graphe : **aucune dépendance PayOS**, seulement `java.util.*`.
 | `connector.model` | `ConnectorExecutionContext` | Contexte passé à `execute(...)` : `tenantId`, `correlationId`, `operation`, `attempt`, `idempotencyContext`, `metadata` |
 | `connector.model` | `ConnectorResponse` | Le résultat retourné par `execute(...)` — succès ou erreur normalisée |
 | `connector.model` | `ConnectorStatus` | `SUCCESS` / `ERROR` |
-| `connector.model` | `ConnectorErrorCategory` | `NONE`, `RETRYABLE_ERROR`, `PERMANENT_ERROR`, `TIMEOUT`, `UNKNOWN_ERROR` — voir [config §7](../configuration/connector-framework-parameters-v3-2026-08-11.md#7-normalized-error-categories-epic-53) |
+| `connector.model` | `ConnectorErrorCategory` | `NONE`, `RETRYABLE_ERROR`, `PERMANENT_ERROR`, `TIMEOUT`, `UNKNOWN_ERROR` — voir [config §7](../configuration/connector-framework-parameters-v5-2026-12-09.md#7-normalized-error-categories-epic-53) |
 | `connector.model` | `IdempotencyContext` | Clé d'idempotence + métadonnées, propagée au connecteur pour information — le connecteur ne décide jamais de la déduplication |
 | `connector.exception` | `ConnectorException` | Classe de base — porte `connectorName`, `connectorType`, `tenantId`, `correlationId`, `errorCode`, `rootCauseCategory` |
 | `connector.exception` | `ConnectorExecutionException` | Levée par `execute(...)` |
@@ -114,7 +114,7 @@ Dépend uniquement de `payos-connector-api`. C'est l'artefact distribué aux éq
 | `connector.test` | `ConnectorTestHarness` | Harnais de test pour valider un connecteur hors du runtime PayOS |
 | `connector.descriptor` | `ConnectorDescriptorKeys` | Noms des clés `META-INF/connector.properties` (`connector.type`, `connector.name`, `connector.api.version`, `connector.required.params`, `connector.requires.idempotency`) |
 | `connector.descriptor` | `ConnectorDescriptorParser` | Parse les `Properties` du descripteur en `ConnectorDescriptor` |
-| `connector.compatibility` | `ConnectorApiVersion`, `ConnectorCompatibilityPolicy`, `ConnectorCompatibilityResult`, `ConnectorCompatibilityStatus` | Évalue `connector.api.version` du descripteur contre `IConnector.CONNECTOR_API_VERSION` du runtime — voir [config §2](../configuration/connector-framework-parameters-v3-2026-08-11.md#2-api-version-compatibility) |
+| `connector.compatibility` | `ConnectorApiVersion`, `ConnectorCompatibilityPolicy`, `ConnectorCompatibilityResult`, `ConnectorCompatibilityStatus` | Évalue `connector.api.version` du descripteur contre `IConnector.CONNECTOR_API_VERSION` du runtime — voir [config §2](../configuration/connector-framework-parameters-v5-2026-12-09.md#2-api-version-compatibility) |
 | `connector.certification` | `ConnectorCertificationGate`, `ConnectorCertificationInput/Report/Finding(Category)`, `DependencyCoordinate` | Outillage de certification d'un connecteur avant livraison (dépendances, conformité du descripteur) |
 | `connector.exception` | `ConnectorNotFoundException`, `ConnectorVersionException`, `ConnectorDescriptorValidationException` | Exceptions spécifiques au SDK — étendent `ConnectorException` (venant de `payos-connector-api`) |
 
@@ -124,7 +124,7 @@ Dépend uniquement de `payos-connector-api`. C'est l'artefact distribué aux éq
 
 ## 5. `payos-foundation` — le SPI côté kernel pour l'état des connecteurs
 
-`payos-foundation` (description : *« Kernel SPI: interfaces, contracts, and supporting types shared across payos-kernel and its pluggable backend modules »*) porte les contrats que le kernel expose à ses **propres** backends pluggables — pas aux connecteurs eux-mêmes. Le motif est identique à `ISecretProvider`/`ICacheStore` (voir [secret-provider-architecture.md §3](secret-provider-architecture.md#3-module-payos-secret-api--contrat-spi)) : une interface définie une fois, implémentée à la fois par une variante en mémoire dans le kernel et par un module externe (`idempotency-service-redis`).
+`payos-foundation` (description : *« Kernel SPI: interfaces, contracts, and supporting types shared across payos-kernel and its pluggable backend modules »*) porte les contrats que le kernel expose à ses **propres** backends pluggables — pas aux connecteurs eux-mêmes. Le motif est identique à `ISecretProvider`/`ICacheStore` (voir [secret-provider-architecture.md §3](secret-provider-architecture.md#3-module-payos-secret-api--contrat-spi)) : une interface définie une fois, implémentée à la fois par une variante en mémoire dans le kernel et par un ou plusieurs modules externes (`idempotency-service-redis` pour `IConnectorIdempotencyStore` ; `payos-connector-terminal-routing-store-database` et, depuis 2026-12-09, `payos-connector-terminal-routing-store-filesystem`, pour `IConnectorTerminalRoutingStore`).
 
 | Package | Classe | Rôle |
 | --- | --- | --- |
@@ -134,13 +134,17 @@ Dépend uniquement de `payos-connector-api`. C'est l'artefact distribué aux éq
 | `config.connector` | `ConnectorValidatedJar` | JAR validé : chemin, `ConnectorDescriptor`, `ConnectorConfigurationEntry` |
 | `config.connector` | `ConnectorConfigurationEntry` | Une entrée de `connectors.json` — `type`, `name`, `jar`, `parameters` (masqués dans `toString()`) |
 | `config.connector` | `ConnectorDrainBarrier` | Contrat d'attente de fin d'exécutions en vol, utilisé par le hot reload ([§6.4](#64-hot-reload)) |
-| `config.connector` | `ConnectorTerminalDestination` | `DLQ` / `CONNECTOR_STATE` — voir [config §10](../configuration/connector-framework-parameters-v3-2026-08-11.md#10-terminal-routing--dlq-vs-terminal-connector-state-epic-56) |
+| `config.connector` | `ConnectorTerminalDestination` | `DLQ` / `CONNECTOR_STATE` — voir [config §10](../configuration/connector-framework-parameters-v5-2026-12-09.md#10-terminal-routing--dlq-vs-terminal-connector-state-epic-56) |
 | `connector.state` | `ConnectorExecutionState`, `ConnectorExecutionStateRecord`, `IConnectorExecutionStateStore` | État persistant d'une tentative d'exécution — `RUNNING`/`SUCCEEDED`/`RETRYING`/`FAILED` |
 | `connector.state` | `ConnectorTerminalRoutingRecord`, `IConnectorTerminalRoutingStore` | Trace d'un routage terminal (DLQ ou état terminal) |
 | `idempotency` | `IConnectorIdempotencyStore`, `IConnectorIdempotencyStoreFactory` | Store de déduplication au niveau exécution connecteur — distinct de `IIdempotencyStore` (HTTP) |
 | `idempotency` | `ConnectorIdempotencyRecord`, `ConnectorIdempotencyOutcome`, `ConnectorIdempotencyStoreException` | Modèle de données et exceptions du store d'idempotence connecteur |
 
-Seuls deux modules implémentent ces interfaces aujourd'hui : `payos` lui-même (implémentations en mémoire, et `DatabaseConnectorExecutionStateStore` pour la persistance) et `idempotency-service-redis` (`RedisConnectorIdempotencyStore`). Les autres consommateurs de `payos-foundation` (`secret-service-vault`, `secret-service-filesystem`, `payos-notification-connector`) n'utilisent aucune de ces classes — elles voyagent avec le module sans jamais être chargées par ces backends.
+Quatre modules implémentent ces interfaces aujourd'hui : `payos` lui-même (implémentations en mémoire pour les trois stores, et `DatabaseConnectorExecutionStateStore` pour la persistance de `IConnectorExecutionStateStore`), `idempotency-service-redis` (`RedisConnectorIdempotencyStore`, pour `IConnectorIdempotencyStore`), `payos-connector-terminal-routing-store-database` (`DatabaseConnectorTerminalRoutingStore`, pour `IConnectorTerminalRoutingStore` — la persistance de la DLQ/du routage terminal des connecteurs, résolu via `ConnectorTerminalRoutingStores.resolve(type, config)` et le même mécanisme `ServiceLoader` + `PayOSConfig.getServiceAdapterClassLoader()` que `idempotency-service-redis`) et, depuis 2026-12-09, `payos-connector-terminal-routing-store-filesystem` (`FilesystemConnectorTerminalRoutingStore`, pour la même interface — un backend plus simple, un seul fichier JSON-lines, résolu de manière identique via `storeType: "filesystem"`). Les autres consommateurs de `payos-foundation` (`secret-service-vault`, `secret-service-filesystem`, `payos-notification-connector`) n'utilisent aucune de ces classes — elles voyagent avec le module sans jamais être chargées par ces backends.
+
+`payos-connector-terminal-routing-store-database` possède sa propre table physique, `payos_connector_terminal_routing`, matérialisée par un mapping Hibernate dynamic-map livré dans le jar (`mappings/PayosConnectorTerminalRouting.hbm.xml`), créée/mise à jour automatiquement au démarrage (`ensureSchemaFor`, indépendamment du `ddlAuto` du tenant) puis vérifiée comme résolvable sur la vraie `SessionFactory` du tenant/de la plateforme — avec échec rapide (`FatalException`) si le mapping n'a pas été enregistré dans `mapping-files`. Voir [configuration/connector-framework-parameters-v5-2026-12-09.md §10.1](../configuration/connector-framework-parameters-v5-2026-12-09.md#101-durable-terminal-routing-store-2026-12-08) pour le mécanisme complet (identique à celui de `payos-database-audit-trail`/`payos-server-queue`).
+
+`payos-connector-terminal-routing-store-filesystem` n'a pas cette complexité : pas de table, pas de mapping à enregistrer. Les enregistrements sont chargés en mémoire au démarrage depuis un unique fichier JSON-lines (`connector-terminal-routing.filesystem.path`), puis le fichier entier est réécrit atomiquement (fichier temporaire + `ATOMIC_MOVE`) à chaque écriture — un choix volontairement simple, cohérent avec le volume borné (connecteurs en échec terminal uniquement) de ce store, contrairement à `payos-audit-trail-store-filesystem` qui doit absorber tout le trafic d'audit.
 
 ---
 
@@ -177,7 +181,7 @@ Points clés :
 - Un échec du framework connecteur n'est **jamais fatal au boot** — contrairement au secret service ou à la base de données, `connectors.json` absent, vide, ou entièrement invalide laisse simplement `$Connector` indisponible.
 - Chaque connecteur a son propre `URLClassLoader`, créé par `IsolatedConnectorInstanceFactory` avec pour parent le classloader du kernel — un connecteur ne voit jamais les classes d'un autre connecteur, mais tous voient `payos-connector-api`/`payos-connector-sdk` via le parent.
 - `IsolatedConnectorInstanceFactory implements ConnectorInstanceFactory` (l'interface définie dans `payos-foundation`, [§5](#5-payos-foundation--le-spi-côté-kernel-pour-létat-des-connecteurs)) — c'est le point où le kernel fournit sa propre implémentation du contrat qu'il a lui-même déclaré.
-- **Tous les tenants voient la même liste de connecteurs** — il n'existe aucune restriction par tenant dans `connectors.json` aujourd'hui (voir [config §5](../configuration/connector-framework-parameters-v3-2026-08-11.md#5-tenant-scoping)).
+- **Tous les tenants voient la même liste de connecteurs** — il n'existe aucune restriction par tenant dans `connectors.json` aujourd'hui (voir [config §5](../configuration/connector-framework-parameters-v5-2026-12-09.md#5-tenant-scoping)).
 
 ### 6.2 Résolution depuis un script — `$Connector(...)`
 
@@ -219,7 +223,7 @@ Les clés `connector.operation` et `connector.attempt` sont des clés internes d
 
 ### 6.3 Le cycle `execute()` complet
 
-`ConnectorScriptHandle.execute(Value payload)` est le point de passage unique pour toute exécution — la logique exacte de chaque étape (catégories d'erreur, politique de retry, routage terminal, diagnostics) est documentée exhaustivement dans [connector-framework-parameters-v3-2026-08-11.md §6–§11](../configuration/connector-framework-parameters-v3-2026-08-11.md#6-idempotency-and-platform-owned-deduplication-epic-51-52) ; ce diagramme montre l'enchaînement structurel :
+`ConnectorScriptHandle.execute(Value payload)` est le point de passage unique pour toute exécution — la logique exacte de chaque étape (catégories d'erreur, politique de retry, routage terminal, diagnostics) est documentée exhaustivement dans [connector-framework-parameters-v5-2026-12-09.md §6–§11](../configuration/connector-framework-parameters-v5-2026-12-09.md#6-idempotency-and-platform-owned-deduplication-epic-51-52) ; ce diagramme montre l'enchaînement structurel :
 
 ```mermaid
 flowchart TD
@@ -262,7 +266,7 @@ Le connecteur lui-même n'a de visibilité sur **aucune** des étapes en aval de
 ### 6.6 Health et diagnostics
 
 - `ConnectorHealthQuery` / `ConnectorHealthSnapshot` — état courant d'un ou plusieurs connecteurs pour l'observabilité opérationnelle.
-- `ConnectorDiagnosticsHelper` — seule classe à importer à la fois `ma.s2m.payos.diagnostics` et `ConnectorTerminalDestination` ; construit les événements `nature="connector"` (`RETRY_SCHEDULED`, `TERMINAL_ROUTING`) loggués par `Diagnostics`/`Slf4jDiagnosticsRecorder` sous la catégorie SLF4J `DIAGNOSTICS` — distincte du canal d'audit PCI-DSS (`AUDIT`). Voir [config §11](../configuration/connector-framework-parameters-v3-2026-08-11.md#11-retrydlq-diagnostics-epic-57).
+- `ConnectorDiagnosticsHelper` — seule classe à importer à la fois `ma.s2m.payos.diagnostics` et `ConnectorTerminalDestination` ; construit les événements `nature="connector"` (`RETRY_SCHEDULED`, `TERMINAL_ROUTING`) loggués par `Diagnostics`/`Slf4jDiagnosticsRecorder` sous la catégorie SLF4J `DIAGNOSTICS` — distincte du canal d'audit PCI-DSS (`AUDIT`). Voir [config §11](../configuration/connector-framework-parameters-v5-2026-12-09.md#11-retrydlq-diagnostics-epic-57).
 
 ---
 
@@ -348,7 +352,7 @@ connector.required.params=baseUrl,clientId,clientSecret
 connector.requires.idempotency=true
 ```
 
-Détail complet de chaque clé : [connector-framework-parameters-v3-2026-08-11.md §1](../configuration/connector-framework-parameters-v3-2026-08-11.md#1-connector-descriptor-metainfconnectorproperties).
+Détail complet de chaque clé : [connector-framework-parameters-v5-2026-12-09.md §1](../configuration/connector-framework-parameters-v5-2026-12-09.md#1-connector-descriptor-metainfconnectorproperties).
 
 ### 4. Configurer le déploiement
 
@@ -393,16 +397,16 @@ PayOS a un second mécanisme, plus ancien, qui utilise aussi le mot « connecteu
 | Isolation classloader | Un seul `URLClassLoader` partagé pour tout `service-adapters-dir` | Un `URLClassLoader` **par connecteur** |
 | Retry / dedup / routing | Aucun — propre à chaque implémentation | Géré entièrement par la plateforme ([§6.3](#63-le-cycle-execute-complet)) |
 
-Voir [connector-framework-parameters-v3-2026-08-11.md — Distinguishing this from the service-adapter loader](../configuration/connector-framework-parameters-v3-2026-08-11.md#distinguishing-this-from-the-service-adapter-loader) pour l'historique complet de cette distinction (les deux mécanismes s'appelaient tous deux « connector » jusqu'au 2026-08-11).
+Voir [connector-framework-parameters-v5-2026-12-09.md — Distinguishing this from the service-adapter loader](../configuration/connector-framework-parameters-v5-2026-12-09.md#distinguishing-this-from-the-service-adapter-loader) pour l'historique complet de cette distinction (les deux mécanismes s'appelaient tous deux « connector » jusqu'au 2026-08-11).
 
 ---
 
 ## 10. Références
 
-- [connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md) — référence exhaustive des paramètres de configuration et des règles de comportement (catégories d'erreur, retry, routing terminal, diagnostics).
+- [connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md) — référence exhaustive des paramètres de configuration et des règles de comportement (catégories d'erreur, retry, routing terminal, diagnostics).
 - [extensibility.md](extensibility.md) — vue d'ensemble des neuf mécanismes d'extension de PayOS, dont celui-ci (ligne « Business/payment connector framework ») et le service-adapter loader.
 - [secret-provider-architecture.md](secret-provider-architecture.md) — architecture du mécanisme SPI générique (motif comparable pour `ISecretProvider`/`ICacheStore`, mais indépendant de ce framework).
 - [ADR-0002](adr/0002-spi-connectors-for-services.md) — la décision qui a introduit le service-adapter loader (mécanisme distinct, voir [§9](#9-ce-framework-nest-pas-le-service-adapter-loader)).
 - Code source : `payos-connector-api/src/main/java/ma/s2m/payos/connector/` ; `payos-connector-sdk/src/main/java/ma/s2m/payos/connector/` ; `payos-foundation/src/main/java/ma/s2m/payos/{config/connector,connector/state,idempotency}/` ; `payos/src/main/java/ma/s2m/payos/{config/connector,connector,scripting,idempotency}/`.
 
-> **Note sur la fraîcheur de ce document :** `payos-connector-api` a été extrait de `payos-connector-sdk` le 2026-08-24 (jour de rédaction de ce document). [connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md), rédigé avant cette extraction, référence encore `payos-connector-sdk` comme porteur direct de classes comme `ConnectorDescriptor`/`ConnectorExecutionContext`/`ConnectorErrorCategory` — toujours vrai transitivement (ces classes restent accessibles via `connector-sdk`), mais leur propriétaire direct est désormais `payos-connector-api`. Ce document fait foi sur la structure des modules ; le document de configuration fait foi sur les paramètres et règles de comportement.
+> **Note sur la fraîcheur de ce document :** `payos-connector-api` a été extrait de `payos-connector-sdk` le 2026-08-24 (jour de rédaction de ce document). [connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md), rédigé avant cette extraction, référence encore `payos-connector-sdk` comme porteur direct de classes comme `ConnectorDescriptor`/`ConnectorExecutionContext`/`ConnectorErrorCategory` — toujours vrai transitivement (ces classes restent accessibles via `connector-sdk`), mais leur propriétaire direct est désormais `payos-connector-api`. Ce document fait foi sur la structure des modules ; le document de configuration fait foi sur les paramètres et règles de comportement.

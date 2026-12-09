@@ -61,5 +61,5 @@ Everything in this section is verified directly against `payos-connector-sdk`'s 
 ## Next
 
 - [developer/connector-framework-usage.md](../developer/connector-framework-usage.md) — the other side of the contract: how an **application script** resolves and calls a connector you've already written, via `$Connector(...)`.
-- [configuration/connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md) — the full operator-facing configuration reference (`connectors.json`, API-version compatibility policy, retry/DLQ parameters, diagnostics) for whoever deploys your connector.
+- [configuration/connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md) — the full operator-facing configuration reference (`connectors.json`, API-version compatibility policy, retry/DLQ parameters, diagnostics) for whoever deploys your connector.
 - [integrators/extensibility-mechanisms.md §13.2bis](../integrators/extensibility-mechanisms.md#132bis-businesspayment-connector-framework-connector--not-to-be-confused-with-spi-connectors-above) — where this framework sits among PayOS's other extension points.

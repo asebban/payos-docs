@@ -30,7 +30,7 @@
 
 ## 1. Objectif et méthodologie
 
-Ce document est le complément au niveau classe de [connector-framework-architecture-v1-2026-08-24.md](connector-framework-architecture-v1-2026-08-24.md), qui décrit l'architecture en couches et les flux d'exécution du framework connector business/payment (`IConnector`, `$Connector(...)`, JAR tiers chargés à chaud). Là où ce document narratif explique *pourquoi* le framework est structuré en quatre modules, celui-ci répond à une question différente — *quelles classes existent, où vivent-elles, et comment se relient-elles* — en couvrant l'intégralité des classes/interfaces/enums/records du framework, à travers les cinq modules qui les portent.
+Ce document est le complément au niveau classe de [connector-framework-architecture-v3-2026-12-09.md](connector-framework-architecture-v3-2026-12-09.md), qui décrit l'architecture en couches et les flux d'exécution du framework connector business/payment (`IConnector`, `$Connector(...)`, JAR tiers chargés à chaud). Là où ce document narratif explique *pourquoi* le framework est structuré en quatre modules, celui-ci répond à une question différente — *quelles classes existent, où vivent-elles, et comment se relient-elles* — en couvrant l'intégralité des classes/interfaces/enums/records du framework, à travers les cinq modules qui les portent.
 
 Chaque classe listée ici a été localisée par lecture directe du code source (pas d'inférence à partir de noms) dans les répertoires suivants : `payos-connector-api/src/main/java/ma/s2m/payos/connector/`, `payos-connector-sdk/src/main/java/ma/s2m/payos/connector/`, `payos-foundation/src/main/java/ma/s2m/payos/{config/connector,connector/state,idempotency}/`, `payos/src/main/java/ma/s2m/payos/{config/connector,connector,scripting,idempotency}/`, `idempotency-service-redis/src/main/java/ma/s2m/payos/idempotency/redis/`. Les classes de test (`*Test.java`) sont exclues du périmètre — ce document couvre uniquement le code de production. `ApiResourceHandler`, `HookEngine` et `BootServer` apparaissent en [§11](#11-payos-kernel--intégration-scripting-et-points-dentrée) comme points d'entrée de contexte (ils appellent le framework) mais ne sont pas eux-mêmes des classes du framework connector — leurs membres ne sont donc pas détaillés.
 
@@ -905,7 +905,7 @@ classDiagram
     ConnectorFrameworkInitializer ..> ConnectorLifecycleState
 ```
 
-Le flux est linéaire et correspond exactement au diagramme de séquence §6.1 de [connector-framework-architecture-v1-2026-08-24.md](connector-framework-architecture-v1-2026-08-24.md#61-chargement-au-démarrage) : `ConnectorConfigurationLoader` (shape statique de `connectors.json`) → `ConnectorCredentialReferenceResolver` (résolution `${...}`) → `ConnectorJarScanner` (validation par JAR, délègue au SDK pour le parsing/la compatibilité) → `ConnectorRuntimeInitializer` (instanciation via `IsolatedConnectorInstanceFactory`, qui implémente l'interface `ConnectorInstanceFactory` déclarée dans `payos-foundation`) → construction du `TenantConnectorRegistry` ([§8](#8-payos-kernel--registre-tenant-résolution-santé)).
+Le flux est linéaire et correspond exactement au diagramme de séquence §6.1 de [connector-framework-architecture-v3-2026-12-09.md](connector-framework-architecture-v3-2026-12-09.md#61-chargement-au-démarrage) : `ConnectorConfigurationLoader` (shape statique de `connectors.json`) → `ConnectorCredentialReferenceResolver` (résolution `${...}`) → `ConnectorJarScanner` (validation par JAR, délègue au SDK pour le parsing/la compatibilité) → `ConnectorRuntimeInitializer` (instanciation via `IsolatedConnectorInstanceFactory`, qui implémente l'interface `ConnectorInstanceFactory` déclarée dans `payos-foundation`) → construction du `TenantConnectorRegistry` ([§8](#8-payos-kernel--registre-tenant-résolution-santé)).
 
 ---
 
@@ -1024,7 +1024,7 @@ classDiagram
     ConnectorHealthQuery ..> ConnectorHealthSnapshot : from(...) pour chaque entrée
 ```
 
-`TenantConnectorRegistry` est immuable et construit une fois par `ConnectorFrameworkInitializer` ([§7](#7-payos-kernel--boot-scan-des-jars-cycle-de-vie)) — son `Builder` (classe statique imbriquée, notée `TenantConnectorRegistryBuilder` ici pour éviter une collision de nom dans le diagramme) rejette les doublons type+nom par tenant. Aujourd'hui tous les tenants voient la même liste de connecteurs ([architecture §6.1](connector-framework-architecture-v1-2026-08-24.md#61-chargement-au-démarrage)), donc `tenant(...)` est appelé soit une fois avec `"default"`, soit une fois par tenant déclaré avec la même liste. `ConnectorHealthQuery`/`ConnectorHealthSnapshot` sont indépendants du registre tenant — ils exposent une vue de diagnostic non filtrée, utile pour l'observabilité opérationnelle.
+`TenantConnectorRegistry` est immuable et construit une fois par `ConnectorFrameworkInitializer` ([§7](#7-payos-kernel--boot-scan-des-jars-cycle-de-vie)) — son `Builder` (classe statique imbriquée, notée `TenantConnectorRegistryBuilder` ici pour éviter une collision de nom dans le diagramme) rejette les doublons type+nom par tenant. Aujourd'hui tous les tenants voient la même liste de connecteurs ([architecture §6.1](connector-framework-architecture-v3-2026-12-09.md#61-chargement-au-démarrage)), donc `tenant(...)` est appelé soit une fois avec `"default"`, soit une fois par tenant déclaré avec la même liste. `ConnectorHealthQuery`/`ConnectorHealthSnapshot` sont indépendants du registre tenant — ils exposent une vue de diagnostic non filtrée, utile pour l'observabilité opérationnelle.
 
 ---
 
@@ -1145,7 +1145,7 @@ classDiagram
 
 ## 10. `payos` (kernel) — politiques retry / dédoublonnage / routage terminal
 
-10 classes qui incarnent la règle centrale du framework : *la plateforme, jamais le connecteur, décide de la déduplication, du retry et du routage d'erreur*. Détail comportemental exhaustif dans [connector-framework-parameters-v3-2026-08-11.md §6–§11](../configuration/connector-framework-parameters-v3-2026-08-11.md#6-idempotency-and-platform-owned-deduplication-epic-51-52) — ce diagramme n'en montre que la structure de classes.
+10 classes qui incarnent la règle centrale du framework : *la plateforme, jamais le connecteur, décide de la déduplication, du retry et du routage d'erreur*. Détail comportemental exhaustif dans [connector-framework-parameters-v5-2026-12-09.md §6–§11](../configuration/connector-framework-parameters-v5-2026-12-09.md#6-idempotency-and-platform-owned-deduplication-epic-51-52) — ce diagramme n'en montre que la structure de classes.
 
 ```mermaid
 classDiagram
@@ -1642,8 +1642,8 @@ Aucune relation d'héritage ne relie ces deux classes malgré le nom identique �
 
 ## 15. Références
 
-- [connector-framework-architecture-v1-2026-08-24.md](connector-framework-architecture-v1-2026-08-24.md) — l'architecture narrative en couches (le document qui explique le *pourquoi* ; celui-ci détaille le *quoi*).
-- [connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md) — référence exhaustive des paramètres de configuration et des règles de comportement (catégories d'erreur, retry, routing terminal, diagnostics) derrière les classes du [§10](#10-payos-kernel--politiques-retry--dédoublonnage--routage-terminal).
+- [connector-framework-architecture-v3-2026-12-09.md](connector-framework-architecture-v3-2026-12-09.md) — l'architecture narrative en couches (le document qui explique le *pourquoi* ; celui-ci détaille le *quoi*).
+- [connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md) — référence exhaustive des paramètres de configuration et des règles de comportement (catégories d'erreur, retry, routing terminal, diagnostics) derrière les classes du [§10](#10-payos-kernel--politiques-retry--dédoublonnage--routage-terminal).
 - [extensibility.md](extensibility.md) — vue d'ensemble des neuf mécanismes d'extension de PayOS.
 - Code source : `payos-connector-api/src/main/java/ma/s2m/payos/connector/` ; `payos-connector-sdk/src/main/java/ma/s2m/payos/connector/` ; `payos-foundation/src/main/java/ma/s2m/payos/{config/connector,connector/state,idempotency}/` ; `payos/src/main/java/ma/s2m/payos/{config/connector,connector,scripting,idempotency}/` ; `idempotency-service-redis/src/main/java/ma/s2m/payos/idempotency/redis/`.
 

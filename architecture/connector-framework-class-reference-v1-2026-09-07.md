@@ -442,9 +442,9 @@ For idempotency/retry/routing debugging:
 
 | Document | Use it for |
 | --- | --- |
-| [connector-framework-architecture-v1-2026-08-24.md](connector-framework-architecture-v1-2026-08-24.md) | Architecture narrative, module split, runtime responsibilities. |
+| [connector-framework-architecture-v3-2026-12-09.md](connector-framework-architecture-v3-2026-12-09.md) | Architecture narrative, module split, runtime responsibilities. |
 | [connector-framework-class-diagram-v1-2026-09-02.md](connector-framework-class-diagram-v1-2026-09-02.md) | Dense UML-style class diagrams and relationship details. |
 | [../developer/connector-framework-usage.md](../developer/connector-framework-usage.md) | Script-side usage of `$Connector(...)`. |
-| [../configuration/connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md) | Operator configuration keys and runtime settings. |
+| [../configuration/connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md) | Operator configuration keys and runtime settings. |
 | [../connector-developer/writing-a-connector-v1-2026-07-27.md](../connector-developer/writing-a-connector-v1-2026-07-27.md) | How to write a connector implementation. |
 | [../connector-developer/connector-certification-v1-2026-08-29.md](../connector-developer/connector-certification-v1-2026-08-29.md) | Certification rules and CLI usage. |

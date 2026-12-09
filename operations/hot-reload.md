@@ -85,7 +85,7 @@ active connector and isolated classloader, then rebuilds the registry from
 single-connector, drain-then-swap replacement `ConnectorRuntimeReloader` implements (validate
 the replacement JAR reaches `READY`, drain in-flight calls against the *current* connector
 only, then switch) — that finer-grained mechanism exists and is tested (see
-[configuration/connector-framework-parameters-v3-2026-08-11.md](../configuration/connector-framework-parameters-v3-2026-08-11.md)
+[configuration/connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md)
 §4) but is not yet called from the config-watcher path described here.
 
 For everything else, perform a controlled restart (e.g. `/stop` then relaunch, or your

@@ -85,6 +85,17 @@ Unlike `database-service`, `platform-database-service` has no per-tenant routing
 
 The combination of `X-Tenant-Id` and `X-Correlation-Id` is mandatory cross-transport metadata. Both are propagated unchanged through context, logs, responses, and async processing, and both appear in error responses and audit logs to support regulated incident investigation. See [operations/observability.md](../operations/observability.md).
 
+### Cross-thread MDC propagation
+
+`TenantScope` (`ma.s2m.payos.multitenancy.TenantScope`) sets three SLF4J MDC keys (`MDC_TENANT_ID`, `MDC_CORRELATION_ID`, `MDC_APP_ID`) on `open(...)` and restores their previous values on `close()`. MDC is `ThreadLocal`-backed and does **not** cross thread boundaries — confirmed empirically against both `Executors.newFixedThreadPool` and `Executors.newVirtualThreadPerTaskExecutor`, regardless of whether the MDC values are set before or after the pool/thread is created. Any code path that hands work to a different thread than the one the tenant scope was opened on must explicitly capture the MDC values and reopen a `TenantScope` on the worker thread.
+
+Two call sites that were found missing this and have been fixed accordingly (2026-12-08):
+
+- `ApiProxy.callLocalWithTimeout` — local sub-handler calls submitted to a dedicated executor now capture `MDC.get(...)` for all three keys before submission and open a `TenantScope` inside the submitted task.
+- `webhook-service-http`'s `HttpWebhookDispatcher.deliverWithRetry` — asynchronous webhook delivery/retry now wraps its body in a `TenantScope.open(tenantId, correlationId, null)` using the tenant/correlation values it already carries as method parameters.
+
+Two other suspected call sites were checked and found **not** to need this: TSS's `JobLoggerBinding` (`payos-job-scheduler`) tags log lines via a message-text prefix computed at construction rather than via MDC, by design; and `TopicSubscriptionRegistry.handleDelivery` re-derives `tenantId`/`correlationId` from the NATS message's own metadata and opens the scope on the worker thread itself through the standard ingress path, rather than inheriting it from the publishing thread.
+
 ## Next
 
 - [Security architecture](security-architecture.md) — how authenticated tenants are derived.

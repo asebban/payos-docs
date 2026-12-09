@@ -34,6 +34,8 @@ fits together. Versions are in [versioning.md](versioning.md).
 | `session-service-redis` | `ISessionStoreFactory` | `redis` | `PayOSSessionStore` (OIDC sessions) |
 | `payos-hsm-payshield` | `IHsmFactory` | `payshield` | Thales payShield 10K HSM adapter (`PayShieldHsmFactory`, `PayShieldHsm`). |
 | `payos-analytics-queue` | `IAnalyticsRecorder` | `queue` | `QueueAnalyticsRecorder`, publishes analytics events to the broker bound via `$Queue`. |
+| `payos-connector-terminal-routing-store-database` | `IConnectorTerminalRoutingStoreFactory` | `database` | `DatabaseConnectorTerminalRoutingStore` — durable connector DLQ/terminal-routing evidence, resolved via `ConnectorTerminalRoutingStores.resolve(type, config)`. |
+| `payos-connector-terminal-routing-store-filesystem` | `IConnectorTerminalRoutingStoreFactory` | `filesystem` | `FilesystemConnectorTerminalRoutingStore` — connector DLQ/terminal-routing evidence in one configurable JSON-lines file, resolved via `ConnectorTerminalRoutingStores.resolve(type, config)`. |
 
 > The session-store factory is the one exception, discovered via a standard `ServiceLoader`; the
 > database/queue/secret/webhook service adapters are all loaded from `service-adapters-dir` via

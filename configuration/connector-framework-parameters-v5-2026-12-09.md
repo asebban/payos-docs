@@ -1,8 +1,8 @@
 # Connector Framework — Configuration Parameters
 
 > **Created:** 2026-07-10
-> **Last updated:** 2026-09-07
-> **Version:** v3
+> **Last updated:** 2026-12-09
+> **Version:** v5
 
 ## Scope
 
@@ -320,10 +320,62 @@ Java-code-only today: accessed via `ConnectorTerminalRoutingPolicies.getInstance
 > `ConnectorTerminalRoutingRecord(connectorType, connectorName, tenantId, correlationId,
 > idempotencyKey, attemptCount, errorCategory, destination, reason, recordedAt)` is written
 > with `destination=DLQ` to `IConnectorTerminalRoutingStore` (default
-> `InMemoryConnectorTerminalRoutingStore`, accessed via `ConnectorTerminalRoutingStores` — no
-> database-backed variant exists, unlike the execution-state store in §9). Operators must not
-> assume a message actually lands on a real queue/broker; consuming or replaying "DLQ" entries
-> is not built.
+> `InMemoryConnectorTerminalRoutingStore`, accessed via `ConnectorTerminalRoutingStores`).
+> Operators must not assume a message actually lands on a real queue/broker; consuming or
+> replaying "DLQ" entries is not built.
+
+### 10.1 Durable terminal-routing store (2026-12-08)
+
+Unlike the kernel-internal execution-state store (§9), the DLQ/terminal-routing store has
+durable backends shipped as their own **separate modules/repositories** — `IConnectorTerminalRoutingStoreFactory`
+implementations, discovered via `ServiceLoader` from `ConnectorTerminalRoutingStores.resolve(type, config)` —
+same mechanism as `idempotency-service-redis`, not the kernel-inline `if/else` resolver §9 uses
+for `DatabaseConnectorExecutionStateStore`).
+
+| Store | Durable across restarts? | Notes |
+| --- | --- | --- |
+| `InMemoryConnectorTerminalRoutingStore` | No | **Default**, including when `connector-terminal-routing.storeType` is absent or blank. |
+| `DatabaseConnectorTerminalRoutingStore` | Yes | Table `payos_connector_terminal_routing`, mirrors `DatabaseConnectorExecutionStateStore`'s find-then-save-or-update pattern. Reuses the already-configured `database-service` — no separate connection block. Ships in a dedicated jar, `payos-connector-terminal-routing-store-database`, added as a `payos-runtime` dependency to make it available. **Never the default** — select it explicitly with `connector-terminal-routing.storeType: "database"` in `bootstrap.json`; `BootServer` resolves it at boot via `ConnectorTerminalRoutingStoreInitializer`/`ConnectorTerminalRoutingStores.resolve(...)`. Selecting `"database"` without a configured `database-service` fails fast at boot (`ConnectorTerminalRoutingStoreException`). |
+| `FilesystemConnectorTerminalRoutingStore` | Yes | One configurable JSON-lines file (`connector-terminal-routing.filesystem.path`), loaded fully into memory and rewritten atomically (temp file + `ATOMIC_MOVE`) on every write — deliberately simple, no partitioning/indexing (unlike `payos-audit-trail-store-filesystem`, built for much higher volume). Ships in `payos-connector-terminal-routing-store-filesystem`, added as a `payos-runtime` dependency. **Never the default** — select it explicitly with `connector-terminal-routing.storeType: "filesystem"`. Requires no other configured service, unlike the database variant. Suited to a single-node deployment, or one node owning the file exclusively — no cross-node write coordination. |
+
+```json
+"connector-terminal-routing": {
+  "storeType": "database"
+}
+```
+
+Or, for the filesystem backend:
+
+```json
+"connector-terminal-routing": {
+  "storeType": "filesystem",
+  "filesystem": {
+    "path": "/var/payos/connector-terminal-routing.jsonl"
+  }
+}
+```
+
+**Required: register the mapping file (database backend only — the filesystem backend needs no
+such step, see the table above).** Unlike §9's execution-state store (which ships no
+`.hbm.xml` at all — table provisioning for it is left as an operational concern outside this
+codebase), `payos-connector-terminal-routing-store-database` ships its own Hibernate dynamic-map
+mapping, `mappings/PayosConnectorTerminalRouting.hbm.xml`, exactly like
+`payos-database-audit-trail`'s `mappings/PayosAuditEvent.hbm.xml` and `payos-server-queue`'s
+`mappings/PayosQueueOutbox.hbm.xml` (see
+[developer/atomicity-setup-guide.md §5.2](../developer/atomicity-setup-guide.md#52-enregistrer-le-fichier-de-mapping--létape-que-créer-la-table-ne-fait-pas)
+for the full mechanism this mirrors). Two independent things happen at boot, in
+`DatabaseConnectorTerminalRoutingStoreFactory.create(...)`:
+
+1. **The physical table is created/updated** — `ensureSchemaFor("mappings/PayosConnectorTerminalRouting.hbm.xml")` builds a throwaway, mapping-only `SessionFactory` and runs Hibernate's schema update against it, for every tenant authorized for at least one application, and for the platform database — independent of that tenant's own `ddlAuto` setting.
+2. **The entity is verified resolvable on the tenant's real `$DB`/`$PlatformDB` session** — this is a *separate* `SessionFactory` from the one in step 1, and only picks up mapping files listed in the `mapping-files` array of at least one `applications[]` entry authorized for that tenant (or `platform-database-service.mapping-files` for the platform database). If the mapping was never registered there, this probe fails and boot aborts with an explicit `FatalException`/`IllegalStateException` naming the missing `mapping-files` entry — instead of the deployment only discovering a raw `org.hibernate.MappingException: Unknown entity` the first time a connector actually routes to the DLQ.
+
+```json
+{
+  "applications": [
+    { "id": "orders", "mapping-files": ["model/order.hbm.xml", "mappings/PayosConnectorTerminalRouting.hbm.xml"] }
+  ]
+}
+```
 
 ## 11. Retry/DLQ diagnostics (Epic 5.7)
 
@@ -410,6 +462,7 @@ service-adapter loader, not this page's connector framework:
 - `payos/src/main/java/ma/s2m/payos/config/connector/ConnectorRetryPolicy.java`, `ConnectorRetryPolicies.java`, `ConnectorRetryContext.java`, `ConnectorRetryDecision.java`.
 - `payos/src/main/java/ma/s2m/payos/connector/state/` — `ConnectorExecutionState.java`, `ConnectorExecutionStateRecord.java`, `IConnectorExecutionStateStore.java`, `InMemoryConnectorExecutionStateStore.java`, `DatabaseConnectorExecutionStateStore.java`, `ConnectorExecutionStateStores.java`, `ConnectorExecutionStateStoreException.java`, `ConnectorExecutionStateStoreInitializer.java` (`bootstrap.json` \u2192 `connector-execution-state.storeType` wiring, called from `BootServer`), `ConnectorTerminalRoutingRecord.java`, `IConnectorTerminalRoutingStore.java`, `InMemoryConnectorTerminalRoutingStore.java`, `ConnectorTerminalRoutingStores.java`.
 - `payos/src/main/java/ma/s2m/payos/config/connector/ConnectorTerminalDestination.java`, `ConnectorTerminalRoutingDecision.java`, `ConnectorTerminalRoutingPolicy.java`, `ConnectorTerminalRoutingPolicies.java`.
+- `payos-connector-terminal-routing-store-database/src/main/java/ma/s2m/payos/connector/state/database/` — `DatabaseConnectorTerminalRoutingStore.java`, `DatabaseConnectorTerminalRoutingStoreFactory.java` (§10.1), and `src/main/resources/mappings/PayosConnectorTerminalRouting.hbm.xml`.
 - `payos/src/main/java/ma/s2m/payos/diagnostics/` — `DiagnosticEvent.java`, `IDiagnosticsRecorder.java`, `Diagnostics.java`, `Slf4jDiagnosticsRecorder.java`.
 - `payos/src/main/java/ma/s2m/payos/connector/diagnostics/ConnectorDiagnosticsHelper.java` — connector-specific producer, builds `nature="connector"` events and calls `Diagnostics.logEvent(...)`.
 - `payos/src/main/java/ma/s2m/payos/scripting/ConnectorScriptHandle.java` — the wiring point tying §6–§11 together.

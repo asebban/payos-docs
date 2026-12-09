@@ -593,7 +593,7 @@ les scripts, via `$Connector(type[, name]).execute(payload)`. Construit sur 5 é
 **Statut :** entièrement implémenté et testé (`payos`, `payos-connector-sdk`), mais **pas encore
 câblé dans `BootServer`** — `$Connector` n'est donc pas disponible dans un déploiement en
 production aujourd'hui. Détails complets :
-[connector-framework-parameters-v3-2026-08-11.md](configuration/connector-framework-parameters-v3-2026-08-11.md).
+[connector-framework-parameters-v5-2026-12-09.md](configuration/connector-framework-parameters-v5-2026-12-09.md).
 
 ---
 

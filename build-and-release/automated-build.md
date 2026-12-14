@@ -1,298 +1,176 @@
 # PayOS build step by step and automated build
 
-This module provides an explanation of the build process and the role of the shared Maven parent and the bom (bill of material) for PayOS artifacts.
+Created: 2026-06-08
+Last updated: 2026-12-14
+Version: v2 — one platform version for every PayOS artifact (first aligned version: `2.11.0-RELEASE`); `update-payos-version` rewritten around two modes, `platform` and `client`; `build-all` becomes its alias. v1 described per-artifact versions and the `kernel`/`module`/`parent`/`new-module`/`release` modes, which no longer exist.
 
-This document is automation-first: for each lifecycle scenario, it gives an exact step-by-step procedure and the corresponding script command.
+This page is the platform-maintainer copy of the runbook in `payos-parent/README.md`: the versioning scheme, the `update-payos-version` script and its options, and the build and release procedures. Paths are relative to the PayOS workspace root.
 
-## 1. Artifact Responsibilities
+## 1. Versioning scheme
+
+PayOS has a single **platform version**. Every Maven project whose parent is `payos-parent`, and `payos-parent` itself, carries that version: kernel, core BOM, foundation, runtime, servers, services, connectors, tools. A release of PayOS is one number, for example `2.11.0-RELEASE`.
+
+Two artifacts are delivered to clients and keep their own version line, so that a platform release does not force a new version of the JARs clients build against:
+
+| Client-delivered artifact | Folder | Version carried in `payos-parent` by |
+|---|---|---|
+| `payos-connector-api` | `payos-connector-api` | `payos.connector.api.version` |
+| `connector-sdk` | `payos-connector-sdk` | `payos.connector.sdk.version` |
+
+Their POMs are never touched by a platform release: they keep their version **and** their `<parent>` reference (for example `payos-parent` `2.1.8-RELEASE`), which stays available in the Maven repository. Changing only their parent reference would rebuild a different JAR under a version that has already been released.
+
+Version format: `MAJOR.MINOR.PATCH` with an optional qualifier, for example `2.11.0-RELEASE`.
+
+| Change | What to run |
+|---|---|
+| Any platform release (code change in one or more modules, kernel, parent policy, new module) | `platform --version NEW` |
+| A new version of `payos-connector-api` or `connector-sdk` | `client --artifact ID --version NEW`, then a platform release (the `payos-parent` property changed) |
+
+## 2. Artifact responsibilities
 
 | Artifact | Responsibility |
 |---|---|
-| `payos-parent` | Shared Java/Maven conventions, plugin versions, third-party dependency versions. |
-| `payos-core-bom` (`payos-bom`) | Owns `payos-kernel.version` and kernel dependency policy. |
-| `payos-kernel` (`payos`) | Core runtime API/behavior contract consumed by internal modules. |
-| Internal modules | Independent release units (`payos-server-http`, `payos-server-tcp`, `database-service`, etc.). |
-| `payos-runtime` | Distribution assembler with explicit embedded module versions. |
+| `payos-parent` | Shared Java/Maven conventions, plugin versions, third-party dependency versions, and the version properties of `payos-foundation`, `payos-notification-connector` and the two client-delivered artifacts. |
+| `payos-core-bom` (`payos-bom`) | Owns `payos-kernel.version` and the kernel dependency policy. |
+| `payos-kernel` (`payos`) | Core runtime API/behaviour contract consumed by internal modules. |
+| Internal modules | Servers, services, adapters, connectors, tools (`payos-server-http`, `database-service`, `payos-hsm-payshield`, ...). |
+| `payos-runtime` | Distribution assembler; pins the version of every embedded module. |
+| `payos-connector-api`, `connector-sdk` | Client-delivered contracts, own version line (see 1). |
 
-## 2. Quick Decision Matrix
+## 3. Scripts
 
-Use this matrix to decide what to bump.
+Scripts are in `payos-parent/scripts`; each exists in PowerShell (`.ps1`) and Bash (`.sh`) with the same options and the same output.
 
-| Scenario | Must bump | Usually unchanged |
+| Script | Purpose |
+|---|---|
+| `update-payos-version` | Sets the platform version, or the version of a client-delivered artifact, in every POM concerned, then builds (section 4). |
+| `only-build-all` | Builds every project of `payos.code-workspace` in dependency order, without touching any POM (`--skip-tests`, `--dry-run`, `--from ARTIFACT_ID`). |
+| `build-all` | Alias of `update-payos-version`: same modes (`platform`, `client`), same options, same output. Kept so that existing habits and pipelines keep working. Its v1 modes (`kernel`, `module`, `parent`, `new-module`, `release`) are refused. |
+| `tag-and-push-all`, `ai-commit-all`, `count-repo-stats`, `find-unbuilt-projects` | Repository housekeeping, unrelated to versions. |
+
+The Bash script needs `perl`, which ships with Git for Windows and every Linux distribution.
+
+## 4. `update-payos-version`
+
+### 4.1 Synopsis
+
+```text
+update-payos-version.(ps1|sh) platform --version VERSION [--dry-run] [--skip-build] [--skip-tests]
+update-payos-version.(ps1|sh) client --artifact ARTIFACT_ID --version VERSION [--dry-run] [--skip-build] [--skip-tests]
+update-payos-version.(ps1|sh) --help
+```
+
+| Option | Mode | Meaning |
 |---|---|---|
-| Internal module source change | Changed module version and runtime version | `payos-parent`, `payos-core-bom`, `payos-kernel` |
-| Kernel API/contract change | `payos-kernel` version, `payos-core-bom` version and runtime version | `payos-parent` (unless parent itself changed) |
-| Parent dependency/plugin policy change | `payos-parent` version and all child `<parent><version>` references, as well as the runtime version | `payos-kernel`, `payos-core-bom` |
-| New module onboarding | New module version, parent alignment, core BOM alignment, optional runtime embed and runtime version| Existing module versions |
+| `--version VERSION` | both, required | The new version, for example `2.12.0-RELEASE`. |
+| `--artifact ID` | `client`, required | `payos-connector-api` or `connector-sdk`. Refused in `platform` mode. |
+| `--dry-run` | both | Prints every change (file, element, old → new), writes nothing, builds nothing. |
+| `--skip-build` | both | Updates the POMs only. |
+| `--skip-tests` | both | Passes `-DskipTests` to Maven. |
 
-## 2.1 Version Bump Rules (Runtime, BOM, Parent)
+The script can be run from anywhere: it finds the workspace from its own location (`payos-parent/scripts/../..`).
 
-Use this section as the authoritative rule for when each top-level version must change.
+### 4.2 Which projects it sees
 
-| Artifact | Must change when | Usually does not need to change when |
-|---|---|---|
-| `payos-runtime` | Embedded module set/version changes (add/remove/update runtime dependencies), runtime startup/wiring/packaging behavior changes, runtime assembly/config contract changes, payos-kernel change, add new embedded module | Only source changes in a module that is not embedded yet, parent-only policy updates with no runtime packaging impact |
-| `payos-core-bom` (`payos-bom`) | `payos-kernel.version` changes, dependency policy exposed to consumers changes (managed versions/imported contracts), BOM import policy updates consumed by modules | Parent plugin/tooling-only changes, runtime-only assembly changes |
-| `payos-parent` | Shared build/dependency/plugin governance changes that affect children (plugin versions, compiler/test/toolchain conventions, shared parent-level dependency management) | Module business logic changes, kernel API changes without parent policy changes |
+1. Every folder of `payos.code-workspace` that holds a `pom.xml`.
+2. Every other folder of the workspace root whose `pom.xml` has `payos-parent` as parent (today `payos-notification-api` and `payos-secret-api`, which are not in the VS Code workspace).
 
-Practical interpretation:
+Of these, the **platform projects** are `payos-parent` and every project whose parent is `payos-parent`, minus the client-delivered artifacts. Projects with another parent or none (`pdoc`, `demo`, `tcp`, `qwen-test`) are ignored. A new module is picked up as soon as its `pom.xml` declares `payos-parent` as parent.
 
-1. If kernel changes, bump BOM with it.
-2. If runtime composition or payos BOM or modules versions change, bump runtime in the same release.
-3. If parent governance or dependeny version changes, bump parent and propagate `<parent><version>` in all children (without changing their respective versions).
-4. If two or more categories change together, use `release` mode and bump each impacted artifact in one command.
+### 4.3 `platform` mode
 
-## 3. Automation Scripts
+In the POM of every platform project, and only there, the script sets `VERSION` on:
 
-Scripts are located in `payos-parent/scripts`.
+1. the project's own `<version>`;
+2. its `<parent>` reference, when the parent is `payos-parent`;
+3. every `<dependency>` on a platform project written with a literal version, wherever it is: `<dependencies>`, `<dependencyManagement>`, BOM imports (`payos-core-bom`), plugin dependencies. This covers, for example, all the embedded module versions of `payos-runtime`;
+4. every property used as the version of a platform project, where a platform POM defines it: `payos.foundation.version` and `payos.notification.connector.version` in `payos-parent`, `payos-kernel.version` in `payos-bom`. A dependency written `${...}` keeps its placeholder; only the property changes.
 
-- PowerShell: `update-payos-version.ps1`
-- Bash: `update-payos-version.sh`
+Dependencies on the client-delivered artifacts (for example `connector-sdk` in `payos-runtime`, `payos-connector-api` in `payos-job-scheduler`) are not changed.
 
-Supported modes:
+### 4.4 `client` mode
 
-- `kernel` (when kernel version changes)
-- `module` (when a payos module version changes)
-- `parent` (when third party dependencies change)
-- `new-module` (when a new payos module is added)
-- `release` (combined orchestration)
+For the artifact given by `--artifact`, in every POM of the workspace (platform and client), the script sets `VERSION` on the artifact's own `<version>`, on every literal dependency on it, and on the property that carries its version (`payos.connector.api.version` or `payos.connector.sdk.version` in `payos-parent`). Parent references are not changed.
 
-Global options:
+Since the property lives in `payos-parent`, a client release changes the content of `payos-parent`: release it with the next platform version, normally by running `client` with `--skip-build`, then `platform`.
 
-- `--skip-build`: update POM files only
-- `--skip-tests`: pass `-DskipTests` to Maven build steps
+### 4.5 Build
 
-## 4. Step-by-Step: Internal Module Changes
+Without `--dry-run` or `--skip-build`, after the POM edits the script:
 
-Use this when a module implementation changes and you need a new module release.
+1. runs `only-build-all` (with `--skip-tests` if given): every project of `payos.code-workspace`, in the dependency order read from the POMs, `mvn clean install`, and `payos-runtime` last with `mvn clean package`. A failure on a locked file is retried 3 times; any other failure stops the build and prints the `--from` to resume with;
+2. installs, with `mvn clean install`, the platform projects that are not in `payos.code-workspace`.
 
-### 4.1 What the script updates
+To resume after a failure, fix it, then run `only-build-all --from ARTIFACT_ID` (the POMs are already updated; do not run `update-payos-version` again).
 
-1. `<module>/pom.xml` project version
-2. Matching dependency version in `payos-runtime/pom.xml` (if present)
-3. `payos-runtime/pom.xml` project version (if `--runtime-version` is provided)
+### 4.6 Output and checks
 
-### 4.2 PowerShell
+The script prints each changed POM with one line per change, for example:
 
-```powershell
-.\scripts\update-payos-version.ps1 module `
-  --module payos-server-http `
-  --module-version 1.1.1-RELEASE `
-  --runtime-version 1.2.8-RELEASE
+```text
+payos-runtime/pom.xml
+  parent payos-parent                           2.1.8-RELEASE -> 2.11.0-RELEASE
+  project version                               2.10.0-RELEASE -> 2.11.0-RELEASE
+  dependency payos-server-http                  2.0.10-RELEASE -> 2.11.0-RELEASE
 ```
 
-### 4.3 Bash
+It warns, without stopping, when:
+
+- a project version would go backwards (for example `2.8.0-RELEASE -> 2.1.0-RELEASE`);
+- a project has no own `<version>`, or a version written as a property;
+- a property used as a target version is defined in no edited POM.
+
+Running it twice with the same version changes nothing (`Nothing to change: already at VERSION.`). XML comments are ignored, and only the version text is replaced: formatting and line endings are kept.
+
+## 5. Procedures
+
+### 5.1 Platform release
+
+PowerShell:
+
+```powershell
+cd C:\Projets\DTS\MedTech@Work\Innovation\PayOS\payos-parent
+.\scripts\update-payos-version.ps1 platform --version 2.12.0-RELEASE --dry-run   # review
+.\scripts\update-payos-version.ps1 platform --version 2.12.0-RELEASE             # apply and build
+```
+
+Bash:
 
 ```bash
-./scripts/update-payos-version.sh module \
-  --module payos-server-http \
-  --module-version 1.1.1-RELEASE \
-  --runtime-version 1.2.8-RELEASE
+cd payos-parent
+./scripts/update-payos-version.sh platform --version 2.12.0-RELEASE --dry-run
+./scripts/update-payos-version.sh platform --version 2.12.0-RELEASE
 ```
 
-## 5. Step-by-Step: Kernel Changes
+Then, outside the POMs:
 
-Use this when kernel contract/API changes and consumers must adopt a new kernel policy.
+1. Update what refers to JAR file names: bundle start scripts (`payos-runtime-<version>.jar`), connector JARs copied into bundle `connectors/` folders (for example `payos-hsm-payshield-<version>.jar` in `hsm-bundle`), deployment scripts.
+2. Commit each repository, then tag them (`tag-and-push-all`).
 
-### 5.1 What the script updates
-
-1. `payos/pom.xml` project version (`payos-kernel`)
-2. `payos-bom/pom.xml` project version (`payos-core-bom`)
-3. `payos-bom/pom.xml` property `payos-kernel.version`
-4. All internal module imports of `ma.s2m.payos:payos-core-bom`
-5. Optional `payos-runtime/pom.xml` project version (`--runtime-version`)
-
-### 5.2 PowerShell
+### 5.2 Client-delivered artifact release
 
 ```powershell
-.\scripts\update-payos-version.ps1 kernel `
-  --kernel-version 1.2.6-RELEASE `
-  --core-bom-version 1.0.2-RELEASE `
-  --runtime-version 1.2.8-RELEASE
+.\scripts\update-payos-version.ps1 client --artifact connector-sdk --version 1.2.11-RELEASE --skip-build
+.\scripts\update-payos-version.ps1 platform --version 2.12.0-RELEASE
 ```
 
-### 5.3 Bash
+The `platform` run builds everything, `connector-sdk` included, and the runtime embeds the new `connector-sdk`.
 
-```bash
-./scripts/update-payos-version.sh kernel \
-  --kernel-version 1.2.6-RELEASE \
-  --core-bom-version 1.0.2-RELEASE \
-  --runtime-version 1.2.8-RELEASE
-```
+### 5.3 New module
 
-## 6. Step-by-Step: Parent Changes
+1. Create the module with `payos-parent` as `<parent>` (any version), the `payos-core-bom` import if it uses the kernel, and add its folder to `payos.code-workspace`.
+2. If the runtime embeds it, add the dependency to `payos-runtime/pom.xml`.
+3. Run `platform` with the next version: the module, its parent reference, its BOM import and the runtime dependency are all set to that version.
 
-Use this when shared Java/plugins/dependency policy changes in `payos-parent`.
-
-### 6.1 What the script updates
-
-1. `payos-parent/pom.xml` project version
-2. Every child POM that inherits `ma.s2m.payos:payos-parent` (`<parent><version>...`)
-
-### 6.2 PowerShell
+### 5.4 Build without changing versions
 
 ```powershell
-.\scripts\update-payos-version.ps1 parent `
-  --parent-version 1.0.1-RELEASE
+.\scripts\only-build-all.ps1 --skip-tests
+.\scripts\only-build-all.ps1 --skip-tests --from payos-kernel   # resume
 ```
 
-### 6.3 Bash
+## 6. History
 
-```bash
-./scripts/update-payos-version.sh parent \
-  --parent-version 1.0.1-RELEASE
-```
-
-## 7. Step-by-Step: New Module Onboarding
-
-Use this when a new module is added and must be aligned with PayOS versioning rules.
-
-### 7.1 What the script updates
-
-1. `<module>/pom.xml` parent version aligned to current `payos-parent`
-2. `<module>/pom.xml` `payos-core-bom` import aligned to current core BOM
-3. Inserts `dependencyManagement` + core BOM import if missing
-4. `<module>/pom.xml` module project version
-5. Inserts/updates module dependency in `payos-runtime/pom.xml` (unless `--no-runtime-embed`)
-6. Optional `payos-runtime/pom.xml` project version (`--runtime-version`)
-
-### 7.2 PowerShell
-
-```powershell
-.\scripts\update-payos-version.ps1 new-module `
-  --module secret-service-filesystem `
-  --module-version 1.0.0-RELEASE `
-  --runtime-version 1.2.8-RELEASE
-```
-
-If the module should NOT be embedded in runtime yet:
-
-```powershell
-.\scripts\update-payos-version.ps1 new-module `
-  --module secret-service-filesystem `
-  --module-version 1.0.0-RELEASE `
-  --no-runtime-embed
-```
-
-### 7.3 Bash
-
-```bash
-./scripts/update-payos-version.sh new-module \
-  --module secret-service-filesystem \
-  --module-version 1.0.0-RELEASE \
-  --runtime-version 1.2.8-RELEASE
-```
-
-Without runtime embed:
-
-```bash
-./scripts/update-payos-version.sh new-module \
-  --module secret-service-filesystem \
-  --module-version 1.0.0-RELEASE \
-  --no-runtime-embed
-```
-
-## 8. Build Sequences Executed by Scripts
-
-Internal modules install list (used by `kernel`, `parent`, and `release` modes): `payos-server-http`, `payos-server-tcp`, `payos-server-queue`, `payos-server-topic`, `database-service`, `queue-service-nats`, `webhook-service-http`, `payos-pm`, `payos-service-notification`, `secret-service-filesystem`, `secret-service-vault`, `payos-notification-connector`, `session-service-redis`, `idempotency-service-redis`, `cache-service-redis`, `cache-service-memory`, `sliding-window-counter-redis`, `sliding-window-counter-memory`, `payos-foundation`, `payosv2-packer`, `payos-buffered-audit-trail`, `payos-audit-trail-store-filesystem`, `payos-hsm-payshield`, `payos-license-generator`, `payos-analytics-queue`.
-
-API dependency modules install list (used by every mode ahead of `payos-kernel`):
-`payos-secret-api`, `payos-notification-api`, `payos-connector-api`, `payos-connector-sdk`,
-`payos-foundation`.
-
-### 8.1 `kernel` mode
-
-1. `payos-parent` install
-2. `payos-core-bom` install
-3. API dependency modules install (see list above)
-4. `payos-kernel` install
-5. Internal modules install (see list above)
-6. `payos-runtime` package
-
-### 8.2 `module` and `new-module` modes
-
-1. `payos-parent` install
-2. `payos-core-bom` install
-3. API dependency modules install (see list above)
-4. `payos-kernel` install
-5. Changed module install
-6. `payos-runtime` package
-
-### 8.3 `parent` mode
-
-1. `payos-parent` install
-2. `payos-core-bom` install
-3. API dependency modules install (see list above)
-4. `payos-kernel` install
-5. Internal modules install (see list above)
-6. `payos-runtime` package
-
-### 8.4 `release` mode
-
-1. Apply parent changes (if `--parent-version` provided)
-2. Apply kernel/BOM changes (if `--kernel-version` + `--core-bom-version` provided)
-3. Apply existing module updates from `--module-updates`
-4. Apply new module onboarding from `--new-module-updates`
-5. Apply runtime version update (if `--runtime-version` provided)
-6. Run one consolidated build sequence:
-   - `payos-parent` install
-   - `payos-core-bom` install
-   - API dependency modules install (see list above)
-   - `payos-kernel` install
-   - standard internal modules install (see list above)
-   - additionally changed/new modules install
-   - `payos-runtime` package
-
-## 9. Combined Scenario: Everything Changed
-
-When parent policy, kernel, existing modules, and new modules all change in the same release, use `release` mode.
-
-### 9.1 PowerShell
-
-```powershell
-.\scripts\update-payos-version.ps1 release `
-  --parent-version 1.0.1-RELEASE `
-  --kernel-version 1.2.6-RELEASE `
-  --core-bom-version 1.0.2-RELEASE `
-  --module-updates "payos-server-http=1.1.1-RELEASE,payos-server-tcp=1.0.7-RELEASE" `
-  --new-module-updates "secret-service-filesystem=1.0.0-RELEASE" `
-  --runtime-version 1.2.9-RELEASE
-```
-
-### 9.2 Bash
-
-```bash
-./scripts/update-payos-version.sh release \
-  --parent-version 1.0.1-RELEASE \
-  --kernel-version 1.2.6-RELEASE \
-  --core-bom-version 1.0.2-RELEASE \
-  --module-updates "payos-server-http=1.1.1-RELEASE,payos-server-tcp=1.0.7-RELEASE" \
-  --new-module-updates "secret-service-filesystem=1.0.0-RELEASE" \
-  --runtime-version 1.2.9-RELEASE
-```
-
-Notes:
-
-1. `--module-updates` and `--new-module-updates` accept comma-separated `DIR=VERSION` entries.
-2. Add `--no-runtime-embed` if new modules should be onboarded but not yet embedded in runtime.
-3. Add `--skip-build` to only update POM files.
-
-## 10. Safe Dry-Run Style
-
-To update all POMs first, without building:
-
-```powershell
-.\scripts\update-payos-version.ps1 <mode> ... --skip-build
-```
-
-Then review and build manually.
-
-## 11. Practical Rule of Thumb
-
-1. Module code changed: use `module`
-2. Kernel changed: use `kernel`
-3. Shared parent policy changed: use `parent`
-4. New module onboarding/alignment: use `new-module`
-5. Multiple categories changed in one release: use `release`
-
-If runtime composition changes, pass `--runtime-version` so runtime release reflects embedded set changes.
+| Date | Change |
+|---|---|
+| 2026-12-14 | First aligned platform version `2.11.0-RELEASE` (37 POMs). Before it: parent `2.1.8`, kernel and runtime `2.10.0`, foundation and BOM `2.8.0`, modules between `1.0.0` and `2.3.9`. `payos.notification.connector.version` (was `1.2.9`, one behind the module's `1.2.10`) is aligned too. Client-delivered artifacts stay at `payos-connector-api` `1.1.3-RELEASE` and `connector-sdk` `1.2.10-RELEASE`, parent `2.1.8-RELEASE`. |

@@ -2,7 +2,7 @@
 
 **Audience :** architectes, tech leads, contributeurs au kernel  
 **Périmètre :** modules `payos-secret-api`, `secret-service-filesystem`, `secret-service-vault`, intégration kernel  
-**Dernière mise à jour :** 2026-09-22
+**Dernière mise à jour :** 2026-12-16 — ajout d'un pointeur vers [platform-scoped-secrets-v1-2026-12-16.md](./platform-scoped-secrets-v1-2026-12-16.md) (§8, §11) ; contenu de ce document sinon inchangé depuis 2026-09-22.
 
 ---
 
@@ -572,6 +572,8 @@ public class SecretsBinding {
 
 Extrait simplifié : `SecretsBinding` expose aussi `set`/`delete` (écriture/suppression), `generateKey`/`generateKeyPair` (création de clé nommée symétrique/asymétrique), `encrypt`/`decrypt`/`sign`/`verify`, et `hash` — non montrés ci-dessus par souci de concision. Seuls `describeSecret` et `capabilities()` restent **non exposés** par `SecretsBinding` — ce sont des opérations Java directes sur `ISecretProvider`, réservées aux outils d'administration (`spm`, tests d'intégration) et aux implémentations de providers. Voir [developer/secrets-usage.md](../developer/secrets-usage.md) pour la surface complète et à jour.
 
+Depuis 2026-12-16, `ApiResourceHandler` injecte aussi `$PlatformSecrets` — une seconde instance de `SecretsBinding`, sur le même provider, scopée à un pseudo-tenant réservé plutôt qu'au tenant de la requête, disponible sur tous les endpoints sans condition d'`atomicityScope`. Voir [platform-scoped-secrets-v1-2026-12-16.md](./platform-scoped-secrets-v1-2026-12-16.md) pour la conception complète et le garde-fou associé.
+
 Le pattern try-with-resources assure le zeroing du `SecretValue` avant que la méthode retourne.
 
 ### Hot reload
@@ -681,6 +683,9 @@ Le `tenantId` est capturé au moment de l'injection par `ApiResourceHandler` et 
 
 **Niveau 3 — SecretPath (isolation physique)**  
 Pour le provider filesystem, chaque tenant dispose d'un répertoire dédié `{root}/{tenantId}/`. La validation du tenantId dans `SecretPath` est redondante mais indépendante, ce qui protège si `AbstractSecretProvider` est contourné (ex. appel direct depuis du code Java).
+
+**Niveau 0 — en amont, avant même le binding (`TenantPolicyService`)**  
+Depuis 2026-12-16, un pseudo-tenant réservé (`ISecretProvider.PLATFORM_SCOPE`, voir ci-dessus) scope les secrets de `$PlatformSecrets`. Pour qu'un vrai tenant ne puisse jamais entrer en collision avec ce même espace de stockage, `TenantPolicyService` rejette ce nom avant même qu'un tenantId ne soit accepté comme courant — indépendamment de toute allow-list `multitenancy.tenants`, qui peut être absente. Voir [platform-scoped-secrets-v1-2026-12-16.md §3](./platform-scoped-secrets-v1-2026-12-16.md#3-the-collision-risk-this-opens-and-the-guard-that-closes-it).
 
 ---
 

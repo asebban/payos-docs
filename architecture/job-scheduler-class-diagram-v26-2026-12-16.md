@@ -1,6 +1,6 @@
 Created : 2026-09-30
-Dernière mise à jour : 2026-11-30
-Version : v25 — succède à v24 : corrige la description de `DriverDelegateResolver` (§6), qui affirmait à tort que PostgreSQL utilise le délégué générique `StdJDBCDelegate`. Il résout vers `PostgreSQLDelegate` — le délégué générique est non fonctionnel contre un vrai job store PostgreSQL (`PSQLException: Bad value for type long` sur `JOB_DATA`).
+Dernière mise à jour : 2026-12-16
+Version : v26 — succède à v25 : documente le septième type de déclencheur, `file-watch` (§17.1, §17.2, §17.11) — détection par scrutation périodique d'un répertoire, sans état persisté entre deux redémarrages (contrairement à `dependency`, qui, lui, tient son état dans `tss_dependency_join`/`tss_dependency_state`). v25 (correction de `DriverDelegateResolver`, §6) reste valable.
 
 # Diagramme de classes — Task Scheduling System (`payos-job-scheduler`)
 
@@ -774,7 +774,7 @@ Une troisième source de confusion possible, apparue avec la résolution du gap 
 ## 12. Références
 
 - [ADR-0009 — Task Scheduling System](adr/0009-task-scheduling-system.md) (v1) et sa révision courante [ADR-0009 v5](adr/0009-task-scheduling-system-v5-2026-11-13.md), qui contient le diagramme de classes d'ensemble du module
-- [Operations: Task Scheduling System](../operations/task-scheduling-system-v24-2026-12-03.md) — le pendant opérationnel de ce document : comment configurer et démarrer TSS (standalone ou embarqué), tss-config.json, jobs.json, résolution tenant/plateforme, limitations connues
+- [Operations: Task Scheduling System](../operations/task-scheduling-system-v25-2026-12-16.md) — le pendant opérationnel de ce document : comment configurer et démarrer TSS (standalone ou embarqué), tss-config.json, jobs.json, résolution tenant/plateforme, limitations connues
 - `payos-job-scheduler/_bmad-output/planning-artifacts/architecture.md` — architecture narrative complète du module, tenue par le workflow BMad (décisions, corrections, séquence d'implémentation)
 - `payos-job-scheduler/_bmad-output/implementation-artifacts/1-1-resilient-clustered-scheduling-infrastructure.md` — Story 1.1 (infrastructure de clustering)
 - `payos-job-scheduler/_bmad-output/implementation-artifacts/1-2-register-and-run-a-script-job-on-a-cron-schedule.md` — Story 1.2 (enregistrement + exécution), y compris le journal de correction architecturale (Debug Log) menant à `IDatabaseService.openDedicatedSessionFor`, et la note de résolution de la Task 5 (gap AC1 — choix hybride, extraction kernel, câblage complet)
@@ -899,14 +899,14 @@ Comme pour les tables `QRTZ_*` de Quartz elles-mêmes, **TSS ne crée jamais cet
 | `outcome` | `SUCCESS`, `SCRIPT_ERROR`, `MISFIRE`, `QUOTA_REJECTED`, ou `ABANDONED` (ligne d'un nœud crashé, clôturée par l'exécution de récupération qui l'a remplacée — Story 2.2, suivi de revue round 1, `JobExecutionListener.onRecoveryStarted`). |
 | `failure_message` | Tronqué en Java à 2000 caractères avant l'écriture (correctif de revue de code, Story 2.1 round 1) pour que jamais un message trop long ne fasse échouer l'écriture elle-même. |
 
-Voir [configuration/task-scheduling-system-v14-2026-12-03.md](../configuration/task-scheduling-system-v14-2026-12-03.md) et [operations/task-scheduling-system-v24-2026-12-03.md](../operations/task-scheduling-system-v24-2026-12-03.md) pour les requêtes directes types.
+Voir [configuration/task-scheduling-system-v15-2026-12-16.md](../configuration/task-scheduling-system-v15-2026-12-16.md) et [operations/task-scheduling-system-v25-2026-12-16.md](../operations/task-scheduling-system-v25-2026-12-16.md) pour les requêtes directes types.
 
 ### 13.9 Références (Stories 2.1/2.2)
 
 - `payos-job-scheduler/_bmad-output/implementation-artifacts/2-1-live-and-point-in-time-view-of-job-executions.md` — Story 2.1, y compris la correction du design de pool de connexions et le déplacement de `JobExecutionListener`.
 - `payos-job-scheduler/_bmad-output/implementation-artifacts/2-2-query-execution-history-and-failure-diagnosis.md` — Story 2.2, y compris la recherche sur le quota (`TenantPolicyService`/`ISlidingWindowCounter` écarté), le constat empirique sur la récupération après crash, et le suivi same-day sur la surcharge par tenant.
-- [Developer guide: Task Scheduling System](../developer/task-scheduler-guide-v25-2026-12-03.md) — le guide développeur complet : configuration de TSS et des jobs par tenant, écriture de scripts de job, surface `context`/`$DB`/`$PlatformDB`/`$Parallel`, et le même sujet (outcomes & historique) du point de vue d'un auteur de script.
-- [Configuration: Task Scheduling System](../configuration/task-scheduling-system-v14-2026-12-03.md) — référence de configuration (quota global/par tenant, récupération après crash).
+- [Developer guide: Task Scheduling System](../developer/task-scheduler-guide-v26-2026-12-16.md) — le guide développeur complet : configuration de TSS et des jobs par tenant, écriture de scripts de job, surface `context`/`$DB`/`$PlatformDB`/`$Parallel`, et le même sujet (outcomes & historique) du point de vue d'un auteur de script.
+- [Configuration: Task Scheduling System](../configuration/task-scheduling-system-v15-2026-12-16.md) — référence de configuration (quota global/par tenant, récupération après crash).
 
 ## 14. Story 2.3 — métriques (`metrics/`) et exposition HTTP standalone
 
@@ -1035,7 +1035,7 @@ public final class StandaloneMetricsServer implements Closeable {
 
 ### 14.6 Référence
 
-Voir [configuration/task-scheduling-system-v14-2026-12-03.md](../configuration/task-scheduling-system-v14-2026-12-03.md), [developer guide §12](../developer/task-scheduler-guide-v25-2026-12-03.md#12-metrics) et [operations guide](../operations/task-scheduling-system-v24-2026-12-03.md#metrics) pour la documentation orientée utilisateur/opérateur des mêmes mécanismes.
+Voir [configuration/task-scheduling-system-v15-2026-12-16.md](../configuration/task-scheduling-system-v15-2026-12-16.md), [developer guide §12](../developer/task-scheduler-guide-v26-2026-12-16.md#12-metrics) et [operations guide](../operations/task-scheduling-system-v25-2026-12-16.md#metrics) pour la documentation orientée utilisateur/opérateur des mêmes mécanismes.
 
 ### 14.7 Références (Story 2.3)
 
@@ -1083,7 +1083,7 @@ Repère les fragments `key: value`/`key=value` dont la clé correspond à `Sensi
 
 ### 15.5 Référence
 
-Voir [developer guide §13](../developer/task-scheduler-guide-v25-2026-12-03.md#13-sensitive-data-masking) et [configuration/operations](../operations/task-scheduling-system-v24-2026-12-03.md) pour la documentation orientée développeur/opérateur des mêmes mécanismes.
+Voir [developer guide §13](../developer/task-scheduler-guide-v26-2026-12-16.md#13-sensitive-data-masking) et [configuration/operations](../operations/task-scheduling-system-v25-2026-12-16.md) pour la documentation orientée développeur/opérateur des mêmes mécanismes.
 
 ### 15.6 Références (Story 2.4)
 
@@ -1096,7 +1096,7 @@ Voir [developer guide §13](../developer/task-scheduler-guide-v25-2026-12-03.md#
 
 ## 16. Cycle de vie des jobs — réconciliation, rechargement à chaud, administration, provisionnement
 
-**Ajouté 2026-11-03.** Ce paragraphe couvre un ensemble de changements demandés ensemble, sans story BMad dédiée : modifier un job (cron, `parallelizable`, `arguments`) ou en supprimer un sans redémarrer, déclencher un job à la main (CLI et HTTP sécurisé), et créer automatiquement le répertoire `jobs/<tenantId>/` d'un nouveau tenant. Le principe directeur : **les fichiers de `jobs/` sont l'unique source de vérité**, et un seul composant (`JobReconciler`) aligne Quartz sur eux. La décision et ses conséquences sont dans [ADR-0009 v5](adr/0009-task-scheduling-system-v5-2026-11-13.md) ; le mode d'emploi est dans [operations §Changing jobs without a restart](../operations/task-scheduling-system-v24-2026-12-03.md#changing-jobs-without-a-restart) et [operations §Administration](../operations/task-scheduling-system-v24-2026-12-03.md#administration-manual-trigger-sync-and-list).
+**Ajouté 2026-11-03.** Ce paragraphe couvre un ensemble de changements demandés ensemble, sans story BMad dédiée : modifier un job (cron, `parallelizable`, `arguments`) ou en supprimer un sans redémarrer, déclencher un job à la main (CLI et HTTP sécurisé), et créer automatiquement le répertoire `jobs/<tenantId>/` d'un nouveau tenant. Le principe directeur : **les fichiers de `jobs/` sont l'unique source de vérité**, et un seul composant (`JobReconciler`) aligne Quartz sur eux. La décision et ses conséquences sont dans [ADR-0009 v5](adr/0009-task-scheduling-system-v5-2026-11-13.md) ; le mode d'emploi est dans [operations §Changing jobs without a restart](../operations/task-scheduling-system-v25-2026-12-16.md#changing-jobs-without-a-restart) et [operations §Administration](../operations/task-scheduling-system-v25-2026-12-16.md#administration-manual-trigger-sync-and-list).
 
 ### 16.1 Vue d'ensemble — nouvelles classes
 
@@ -1395,6 +1395,8 @@ Les URL H2 `file:` relatives et les chemins relatifs des fichiers de mapping res
 
 L'ancien objet unique `jobs.json`/`trigger: {...}` n'est plus accepté : une entrée qui l'utilise encore est rejetée, avec un avertissement qui la nomme — les autres entrées du fichier chargent normalement. `JobDefinition.cronExpression` (§8, ci-dessus) et `JobAdminService.JobSummary.cronExpression` (§16.2, ci-dessus) sont donc **superseded** par, respectivement, une liste de `TssTrigger` et un tableau `TriggerSummary` ; ces deux schémas restent affichés plus haut comme un instantané de leur état avant cette section, non mis à jour rétroactivement (même convention que le trou connu du §9).
 
+**Septième type ajouté le 2026-12-16 :** `file-watch`, qui fait passer le nombre de types possibles de six à sept (voir [§17.11](#1711-file-watch--détection-par-scrutation-dun-répertoire-ajouté-2026-12-16)) — une seule nouvelle classe, `FileWatchTrigger`, exactement sur le modèle d'extension décrit au [§17.10](#1710-ajouter-un-nouveau-type-de-déclencheur) (`EventTrigger`, une ligne dans `TriggerTypes.builtIns()`, rien d'autre à modifier dans le reste de TSS).
+
 ### 17.1 Vue d'ensemble — nouvelles classes
 
 | Package | Classe | Rôle |
@@ -1411,9 +1413,10 @@ L'ancien objet unique `jobs.json`/`trigger: {...}` n'est plus accepté : une ent
 | `trigger.types` | `QueueClientConnector` | Non prévue à la conception initiale. Connecte le `IQueueClient` propre à TSS — jamais celui de l'application hôte, jamais via `ma.s2m.payos.queue.QueueClients` du kernel (dépend de `PayOSConfig`). `connect(type, host, port[, adaptersDir])` (standalone), `connectFromEnvironment()` (embarqué, env/propriété système seulement). `adaptersDir` (`TSS_QUEUE_ADAPTERS_DIR`) construit un `URLClassLoader` sur un répertoire de JARs connecteurs supplémentaires, en plus du classpath — même service que `service-adapters-dir` côté kernel, réimplanté indépendamment pour ne jamais dépendre de `PayOSConfig` ; ce `URLClassLoader`, quand il en construit un, est explicitement refermé juste après avoir instancié la fabrique (les classes déjà chargées restent utilisables après `close()` — nécessaire sous Windows, où un `URLClassLoader` non fermé garde le fichier JAR verrouillé). |
 | `trigger.types` | `DependencyTrigger` (record) | `upstream`, `on` (`SUCCESS`/`COMPLETED`), `maxAge`. `start` enregistre un `onJobCompleted` qui filtre les amonts et l'issue, passe par `DependencyJoinTable.record(...)` (verrou pris), vérifie `isComplete`, et n'appelle `context.fire` qu'**après** la fermeture du bloc `try` qui tient le verrou — jamais pendant. `validate(owner, allJobs)` vérifie l'existence de chaque amont et l'absence de cycle. |
 | `trigger.types` | `DependencyJoinTable` | Le SQL de l'état des dépendances. `record(upstreamKey, event)` : crée la ligne de verrou si absente (violation de clé ignorée), `SELECT ... FOR UPDATE`, écrit la case de l'amont, relit la feuille, rend un `Join` (`AutoCloseable` imbriqué : `isComplete`, `completions`, `clear`, `close()` qui valide et relâche le verrou). |
-| `execution` | `TriggerBinding` | `$Trigger` dans le script. `getType()`/`getId()`/`getEventId()`/`getTriggeredBy()`/`getPayload()`/`getAttributes()`/`getUpstream()`. Pour une exécution cron, seuls type et id sont renseignés. |
+| `trigger.types` | `FileWatchTrigger` (ajoutée 2026-12-16) | `directory`, `pattern` (glob, optionnel), `pollInterval` (défaut `PT5S`), `minStablePeriod` (défaut `PT2S`). `start` planifie un `ScheduledExecutorService` (un thread démon par déclencheur actif) qui scrute `directory` à `pollInterval` ; pour chaque fichier régulier dont le nom correspond à `pattern` (ou tous, si absent), un état `Observation(size, modifiedAt, observedAt)` par nom de fichier suit sa stabilité — tant que `size`/`modifiedAt` changent d'un poll à l'autre, le fichier reste « candidat » ; une fois stable pendant `minStablePeriod`, `context.fire(fingerprint, "file:"+directory, Map.of("payload", {path, fileName, sizeBytes, lastModified}), dedupKey)` est appelé, où `fingerprint = size+"@"+modifiedAt` et `dedupKey` est un hachage SHA-256 de `id + fileName + fingerprint` (longueur bornée, quel que soit le nom/l'alphabet du fichier). Un fichier déjà vu avec le même `fingerprint` ne redéclenche pas tant qu'il n'est ni modifié ni retiré du répertoire ; les deux tables (`candidates`, `firedFingerprints`) sont élaguées (`retainAll`) à chaque poll pour oublier un fichier disparu. Voir [§17.11](#1711-file-watch--détection-par-scrutation-dun-répertoire-ajouté-2026-12-16) pour pourquoi aucun de ces deux états n'est persisté entre deux redémarrages. |
+| `execution` | `TriggerBinding` | `$Trigger` dans le script. `getType()`/`getId()`/`getEventId()`/`getTriggeredBy()`/`getPayload()`/`getAttributes()`/`getUpstream()`. Pour une exécution cron, seuls type et id sont renseignés. Pour `file-watch`, `getPayload()` rend `{path, fileName, sizeBytes, lastModified}`. |
 
-Classes existantes modifiées : `IJobConfigSpec` (bloc `Queue`, clé `Scheduler.EVENT_TRIGGER_REFRESH_SECONDS`, `JobsFile.Entry.LEGACY_TRIGGER`), `JobDefinition`, `JobConfigLoader`, `JobReconciler`, `JobsSynchronizer`, `SchedulerBootstrap`, `JobAdminService` (`list`, `TriggerSummary`), `AdminHttpServer`, `StandaloneMain`, `RuntimeIntegrationHook`, `ScriptJob`. Fichier SQL ajouté : `db/migration/tss_dependency.sql`. Hors de ce module : `queue-service-nats/NatsQueueClient.subscribe` gagne un `deliverGroup` (voir §17.4).
+Classes existantes modifiées : `IJobConfigSpec` (bloc `Queue`, clé `Scheduler.EVENT_TRIGGER_REFRESH_SECONDS`, `JobsFile.Entry.LEGACY_TRIGGER`), `JobDefinition`, `JobConfigLoader`, `JobReconciler`, `JobsSynchronizer`, `SchedulerBootstrap`, `JobAdminService` (`list`, `TriggerSummary`), `AdminHttpServer`, `StandaloneMain`, `RuntimeIntegrationHook`, `ScriptJob`. Fichier SQL ajouté : `db/migration/tss_dependency.sql`. Hors de ce module : `queue-service-nats/NatsQueueClient.subscribe` gagne un `deliverGroup` (voir §17.4). **2026-12-16 :** `FileWatchTrigger` ajoutée en suivant exactement ce même point d'extension — une seule ligne modifiée ailleurs, `TriggerTypes.builtIns()` (`types.register(FileWatchTrigger.TYPE, FileWatchTrigger::parse)`), aucune autre classe de la liste ci-dessus n'a bougé.
 
 ### 17.2 Diagramme de classes
 
@@ -1493,6 +1496,11 @@ classDiagram
             <<job-scheduler>>
             +record(upstreamKey, event) Join
         }
+        class FileWatchTrigger {
+            <<job-scheduler>>
+            +start(TriggerContext context)
+            +stop()
+        }
     }
     TemporalTrigger <|.. CronTrigger
     TemporalTrigger <|.. IntervalTrigger
@@ -1500,8 +1508,10 @@ classDiagram
     EventTrigger <|.. ManualTrigger
     EventTrigger <|.. QueueTrigger
     EventTrigger <|.. DependencyTrigger
+    EventTrigger <|.. FileWatchTrigger
     QueueClientConnector ..> QueueTrigger : lui fournit le IQueueClient
     DependencyTrigger --> DependencyJoinTable : utilise
+    FileWatchTrigger ..> TriggerContext : fire(eventId, triggeredBy, data, dedupKey)
 
     namespace execution {
         class TriggerBinding {
@@ -1540,7 +1550,7 @@ TSS ouvre sa propre connexion au broker (`QueueClientConnector`), jamais celle d
 
 ### 17.6 `$Trigger` dans les scripts
 
-`ScriptJob` construit un `TriggerBinding` à partir du `JobDataMap` de l'exécution (`triggerType`, `triggerId`, `eventId`, `triggeredBy`, `data` en JSON) et le publie sous `$Trigger`. Pour une exécution cron, seuls `getType()`/`getId()` sont renseignés ; pour `dependency`, `getUpstream()` rend une entrée par amont déclaré (`job`, `fireInstanceId`, `outcome`, `completedAt`, `completions`), copiée sous verrou avant que la feuille soit vidée.
+`ScriptJob` construit un `TriggerBinding` à partir du `JobDataMap` de l'exécution (`triggerType`, `triggerId`, `eventId`, `triggeredBy`, `data` en JSON) et le publie sous `$Trigger`. Pour une exécution cron, seuls `getType()`/`getId()` sont renseignés ; pour `dependency`, `getUpstream()` rend une entrée par amont déclaré (`job`, `fireInstanceId`, `outcome`, `completedAt`, `completions`), copiée sous verrou avant que la feuille soit vidée. Pour `file-watch`, `getPayload()` rend `{path, fileName, sizeBytes, lastModified}` — `TriggerBinding` ne lit que les trois clés fixes `payload`/`attributes`/`upstream` du `data` stocké : un bug réel, trouvé et corrigé avant la fin de l'implémentation (voir [§17.11](#1711-file-watch--détection-par-scrutation-dun-répertoire-ajouté-2026-12-16)), venait d'avoir d'abord écrit les champs du fichier directement à la racine de `data` au lieu de les nicher sous `"payload"` — invisibles pour le script en l'état, bien que la journalisation serveur les montrait correctement.
 
 ### 17.7 Tests
 
@@ -1552,8 +1562,9 @@ TSS ouvre sa propre connexion au broker (`QueueClientConnector`), jamais celle d
 | `trigger/types/QueueTriggerTest` | `attributeFilter`, tenant/plateforme, taille maximale, redélivrance acquittée sans relancer (`DUPLICATE`), échec de démarrage sans client connecté non fatal, parsing. |
 | `trigger/types/QueueClientConnectorTest` | Recherche de fabrique insensible à la casse, type inconnu nommant les types connus, résolution d'environnement (priorité, port par défaut), repli sur le classpath sans `adaptersDir`, connecteur trouvé uniquement via `adaptersDir` (jamais sur le classpath seul, instance enveloppée, jamais le type concret) — voir §17.9 pour pourquoi la fermeture du classloader attend `disconnect()`. |
 | `queue-service-nats` (suite propre au module) | `deliverGroup` : deux abonnements à la même destination se répartissent la charge au lieu que le second échoue (serveur NATS embarqué réel). |
+| `trigger/types/FileWatchTriggerTest` (ajoutée 2026-12-16) | Un fichier stable déclenche une fois, avec le bon `payload` ; un fichier encore en cours d'écriture (taille qui change entre deux écritures) ne déclenche pas tant qu'il n'est pas stable ; un fichier inchangé ne redéclenche pas aux polls suivants ; seuls les fichiers correspondant à `pattern` déclenchent ; `parse` rejette les options invalides et `definition()`/`fromJson` font un aller-retour identique. |
 
-Suite complète de `payos-job-scheduler` : 316 tests, 0 échec, au moment de l'implémentation des quatre phases.
+Suite complète de `payos-job-scheduler` : 316 tests, 0 échec, au moment de l'implémentation des quatre phases ; 338 tests, 0 échec, après l'ajout de `file-watch` (2026-12-16).
 
 ### 17.8 Limites connues
 
@@ -1562,6 +1573,7 @@ Suite complète de `payos-job-scheduler` : 316 tests, 0 échec, au moment de l'i
 - **Lignes orphelines de dépendance.** Un job aval ou un déclencheur supprimé laisse ses lignes `tss_dependency_join`/`tss_dependency_state` en base, sans effet mais jamais nettoyées.
 - **Tour perdu si `fire` échoue juste après le commit** (`dependency`) : la feuille est déjà vidée, l'occurrence est journalisée en erreur et non recomptée.
 - **Verrouillage testé sous charge concurrente sur H2 uniquement** ; le comportement de `SELECT ... FOR UPDATE` est standard sur PostgreSQL et Oracle, non encore vérifié par un test de concurrence sur ces moteurs.
+- **`file-watch` ne garde aucun état entre deux redémarrages d'un nœud.** Un fichier déjà traité (déjà fait `fire`) avant un arrêt se re-présente comme neuf au redémarrage s'il est toujours dans le répertoire surveillé — voir [§17.11](#1711-file-watch--détection-par-scrutation-dun-répertoire-ajouté-2026-12-16) pour pourquoi c'est un choix assumé, pas un oubli, et ce qu'il impose au script du job.
 
 ### 17.9 Deux corrections trouvées par un test réel, pas par la suite automatisée (2026-11-15)
 
@@ -1649,4 +1661,25 @@ public synchronized void registerRoute(String path, Function<String, Boolean> ha
 
 **5. Tests.** Un test de parsing (options valides/invalides, `id` par défaut, round-trip `definition()`/`fromJson`) et un test de bout en bout du `start`/`fire` — avec un faux de ce que le déclencheur écoute si cela demande une vraie infrastructure externe (voir `FakeQueueClient`/`FakeQueueClientFactory`, §17.7, enregistrés pour les tests uniquement via `META-INF/services`). **Si le type ouvre sa propre connexion externe** (comme `queue`), prévoir en plus un test d'intégration réel contre la vraie dépendance avant de considérer le travail fini — une suite entièrement mockée n'aurait pas pu détecter les deux bugs du §17.9, trouvés uniquement par un démarrage réel contre un vrai broker.
 
-**6. Documentation, trois endroits, pas un seul.** La table et la section détaillée du [guide développeur](../developer/task-scheduler-guide-v25-2026-12-03.md#trigger-types) (options, exemple, ce que `$Trigger` porte pour ce type) ; la section correspondante de la [référence de configuration](../configuration/task-scheduling-system-v14-2026-12-03.md#trigger-types--every-option-every-example) si le type a sa propre configuration (comme `queue` avec `TSS_QUEUE_*`) ; et ce document (§17.1 pour la table des classes, §17.2 pour le diagramme).
+**6. Documentation, trois endroits, pas un seul.** La table et la section détaillée du [guide développeur](../developer/task-scheduler-guide-v26-2026-12-16.md#trigger-types) (options, exemple, ce que `$Trigger` porte pour ce type) ; la section correspondante de la [référence de configuration](../configuration/task-scheduling-system-v15-2026-12-16.md#trigger-types--every-option-every-example) si le type a sa propre configuration (comme `queue` avec `TSS_QUEUE_*`) ; et ce document (§17.1 pour la table des classes, §17.2 pour le diagramme).
+
+### 17.11 `file-watch` — détection par scrutation d'un répertoire (ajouté 2026-12-16)
+
+**Ajouté 2026-12-16**, en suivant exactement la recette du §17.10 — `FileWatchTrigger` est un `EventTrigger` de plus, pas une nouvelle famille : une seule classe, une ligne dans `TriggerTypes.builtIns()`, rien d'autre modifié dans `JobConfigLoader`/`JobReconciler`/`EventTriggerRuntime`/`JobAdminService`/`ScriptJob`.
+
+**Pourquoi scruter plutôt que `java.nio.file.WatchService`.** `WatchService` ne porte aucune garantie de livraison sur un montage réseau (SMB/NFS), exactement le genre de répertoire qu'un `file-watch` réel surveille le plus souvent (dépôt par un système tiers) — et de toute façon, une vérification de stabilité taille/date est nécessaire quel que soit le mécanisme de détection choisi (un évènement de création arrive alors que le fichier est encore en cours d'écriture ou de copie). Une fois cette vérification obligatoire, la scrutation périodique devient le choix le plus simple qui marche partout, pas un pis-aller.
+
+**La machine à état par fichier, précisément.** Deux structures en mémoire, par déclencheur actif : `candidates` (nom de fichier → `Observation(size, modifiedAt, observedAt)`) et `firedFingerprints` (nom de fichier → `fingerprint` déjà déclenché). À chaque poll, pour chaque fichier régulier dont le nom correspond au `pattern` (ou tous, si absent) :
+1. Si son `fingerprint` (`size+"@"+modifiedAt`) est déjà dans `firedFingerprints` pour ce nom, ignoré — déjà traité, rien n'a changé depuis.
+2. Sinon, si `size`/`modifiedAt` diffèrent de la dernière observation enregistrée (ou qu'il n'y en a pas encore), le fichier devient/reste « candidat » : `candidates` est mis à jour avec l'observation courante et `observedAt = maintenant`, puis le poll s'arrête là pour ce fichier.
+3. Sinon (`size`/`modifiedAt` inchangés depuis l'observation précédente), le fichier est stable depuis `maintenant - observedAt` : si cette durée est `< minStablePeriod`, rien ne se passe encore ; si elle est `>= minStablePeriod`, `context.fire(...)` est appelé, et en cas de succès (`FireResult != FAILED`) le fichier passe dans `firedFingerprints` et sort de `candidates`.
+
+Après chaque poll, les fichiers qui ne sont plus présents dans le répertoire (renommés, déplacés, supprimés) sont retirés des deux tables (`retainAll(seen)`) — un fichier qui réapparaît plus tard sous le même nom est donc revu comme neuf.
+
+**Le `dedupKey` passé à `fire(...)` est déterministe, pas aléatoire.** `FILE_KEY_PREFIX + id + "#" + sha256Hex(fileName + "|" + fingerprint)` — un hachage SHA-256 plutôt qu'une concaténation brute du nom de fichier, pour borner la longueur du nom du trigger Quartz qui en résulte quels que soient la longueur ou l'alphabet du nom de fichier réel (Quartz nomme ses triggers avec cette chaîne). C'est ce `dedupKey` déterministe, et lui seul, qui porte la sécurité cluster de ce type de déclencheur : deux nœuds qui scrutent le même répertoire réseau partagé et détectent chacun la stabilité du même fichier au même instant appellent tous les deux `context.fire(...)` avec le **même** `dedupKey` — Quartz n'en retient qu'un (`FireResult.FIRED`), l'autre reçoit `FireResult.DUPLICATE` sans jamais lancer le job une seconde fois. Exactement le même mécanisme que `queue`/`dependency`/`webhook` (§17.3), pas un nouveau.
+
+**Aucun état persisté entre deux redémarrages — un choix assumé, documenté dans le code lui-même.** Contrairement à `dependency`, qui tient son état dans `tss_dependency_join`/`tss_dependency_state` (une vraie base, survit à un redémarrage), `candidates` et `firedFingerprints` ne vivent qu'en mémoire du processus. Un redémarrage de nœud les vide entièrement : un fichier déjà traité avant l'arrêt, toujours présent dans le répertoire surveillé, est donc revu comme neuf et redéclenché au redémarrage — ce n'est pas un bug, c'est la contrepartie délibérée d'avoir évité une table de base de données dédiée rien que pour cet usage (voir la discussion de conception qui a mené à ce choix : question posée explicitement à l'équipe, mémoire locale préférée à une table partagée). **La conséquence concrète pour qui écrit le script du job : il doit lui-même déplacer, renommer ou supprimer le fichier une fois le traitement terminé** — c'est cette action, pas TSS, qui empêche un redéclenchement au prochain redémarrage ou au prochain poll d'un fichier déjà traité avec succès. Un script qui laisse le fichier en place par erreur voit ses fichiers déjà traités se représenter à chaque redémarrage, sans aucun signal d'erreur au moment du redémarrage lui-même (le comportement est silencieux, cohérent avec le reste de TSS : un déclencheur événementiel ne journalise jamais qu'« il a démarré »).
+
+**Un bug réel trouvé avant la fin de l'implémentation, pas après.** La première version de `handle()` plaçait les informations du fichier (`path`/`fileName`/`sizeBytes`/`lastModified`) directement à la racine du `data` passé à `context.fire(...)`. La lecture de `TriggerBinding` (§17.1, classe `execution/TriggerBinding`) a montré qu'elle ne lit que trois clés fixes du `data` stocké — `payload`/`attributes`/`upstream` — jamais la racine elle-même : un script n'aurait donc jamais pu voir quel fichier avait déclenché l'exécution via `$Trigger.getPayload()`, alors même que la ligne de log serveur affichait ces informations correctement (elles venaient d'ailleurs, pas de `$Trigger`). Corrigé en nichant la carte du fichier sous une clé `"payload"` (`Map.of("payload", file)`) avant l'appel à `fire(...)` ; les trois assertions de test concernées ont été corrigées en même temps, et la suite complète du module (338 tests) revérifiée verte après coup — trouvé et corrigé dans le même tour de travail que l'implémentation, jamais signalé par l'utilisateur.
+
+**Test réel contre de vrais fichiers sur disque, pas seulement la suite automatisée.** Un bundle de test manuel autonome (H2, pas de dépendance externe) a été construit et exécuté réellement : `payos-job-scheduler/file-bundle/` — jar standalone construit, schéma Quartz/TSS appliqué via `org.h2.tools.RunScript`, TSS démarré, un `.csv` déposé dans le répertoire surveillé, le job observé se déclencher une seule fois avec le bon `payload` dans les logs, un `.txt` à côté correctement ignoré (`pattern`). Cette exécution réelle a aussi fait remonter un piège PowerShell sans rapport avec `file-watch` lui-même (passer `-password ""` à un exécutable natif depuis PowerShell fait disparaître silencieusement l'argument vide, décalant tous les arguments suivants d'un cran) — documenté dans le `README.md` du bundle, pas ici, puisqu'il concerne l'outil `org.h2.tools.RunScript`, pas TSS.

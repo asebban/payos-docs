@@ -1,6 +1,6 @@
 Created: 2026-11-09
-Last updated: 2026-11-13
-Version: 2
+Last updated: 2026-12-16
+Version: 3 — succède à v2 : ajoute le septième type de déclencheur, `file-watch`, à chaque énumération des déclencheurs événementiels ci-dessous (démarré/arrêté en mémoire par nœud, exactement comme `manual`/`queue`/`dependency` — §7). Contrairement à `dependency`, il n'a besoin d'aucun script SQL supplémentaire sur la base de TSS.
 
 # Démarrer TSS : prérequis, commande de démarrage et ligne de commande
 
@@ -14,7 +14,7 @@ Un résumé du mode embarqué (TSS dans `payos-runtime`) figure en [§13](#13-mo
 
 Tous les comportements décrits ici ont été vérifiés dans le code de `StandaloneMain` et `StandaloneConfigLoader` (version 1.1.3-RELEASE, build du 2026-11-09 : `tss-config.json` y est résolu par rapport au répertoire de base). Les cas limites (fichier de configuration introuvable, `--help`, commande inconnue, échec au démarrage) ont été vérifiés par une exécution réelle du jar.
 
-Pour le détail de chaque fonctionnalité (réconciliation, hot reload, API d'administration, historique, métriques), voir le [guide des opérations](task-scheduling-system-v24-2026-12-03.md). Pour l'écriture des scripts de job, voir le [guide développeur](../developer/task-scheduler-guide-v25-2026-12-03.md).
+Pour le détail de chaque fonctionnalité (réconciliation, hot reload, API d'administration, historique, métriques), voir le [guide des opérations](task-scheduling-system-v25-2026-12-16.md). Pour l'écriture des scripts de job, voir le [guide développeur](../developer/task-scheduler-guide-v26-2026-12-16.md).
 
 ## 1. Vue d'ensemble : la liste à suivre dans l'ordre
 
@@ -181,7 +181,7 @@ Le fichier est **facultatif** : tout peut venir de variables d'environnement. S'
 | `TSS_MAX_PARALLEL_WORKERS_PER_JOB` | `scheduler.maxParallelWorkersPerJob` | `4` | Nombre maximal de workers par appel `$Parallel.forEach`. |
 | `TSS_METRICS_HTTP_PORT` | `scheduler.metricsHttpPort` | `0` (désactivé) | Port du serveur Prometheus `GET /metrics`. |
 | `TSS_HOT_RELOAD_ENABLED` | `scheduler.hotReloadEnabled` | `true` | Applique les modifications de `jobs/` sans redémarrage. |
-| `TSS_EVENT_TRIGGER_REFRESH_SECONDS` | `scheduler.eventTriggerRefreshSeconds` | `30` | Fréquence à laquelle chaque nœud relit et démarre/arrête les déclencheurs événementiels (`manual`/`queue`/`dependency`) pour les faire correspondre à ce qui est déclaré. |
+| `TSS_EVENT_TRIGGER_REFRESH_SECONDS` | `scheduler.eventTriggerRefreshSeconds` | `30` | Fréquence à laquelle chaque nœud relit et démarre/arrête les déclencheurs événementiels (`manual`/`queue`/`dependency`/`file-watch`) pour les faire correspondre à ce qui est déclaré. |
 | `TSS_QUEUE_TYPE` | `queue.queueType` | *(aucun — pas de client queue)* | Type de broker pour les déclencheurs `queue`, propre à TSS, indépendant de la connexion queue éventuelle de l'application hôte. |
 | `TSS_QUEUE_HOST` | `queue.queueHost` | **obligatoire si `TSS_QUEUE_TYPE` est défini** | Hôte du broker. |
 | `TSS_QUEUE_PORT` | `queue.queuePort` | `4222` | Port du broker. |
@@ -274,7 +274,7 @@ Exemple minimal, dans `configDir` :
 
 ## 7. Les jobs
 
-- **`jobs/<tenant>/jobs.json`** déclare les jobs d'un tenant. Seuls les jobs `implementation.type: "script"` sont chargés. Chaque job déclare un tableau `triggers` (plutôt qu'un objet `trigger` unique, supprimé) — `cron`, `interval`, `once`, `manual`, `queue` ou `dependency`, en tout nombre et en tout mélange ; schéma complet dans le [guide développeur](../developer/task-scheduler-guide-v25-2026-12-03.md#trigger-types).
+- **`jobs/<tenant>/jobs.json`** déclare les jobs d'un tenant. Seuls les jobs `implementation.type: "script"` sont chargés. Chaque job déclare un tableau `triggers` (plutôt qu'un objet `trigger` unique, supprimé) — `cron`, `interval`, `once`, `manual`, `queue`, `dependency` ou `file-watch`, en tout nombre et en tout mélange ; schéma complet dans le [guide développeur](../developer/task-scheduler-guide-v26-2026-12-16.md#trigger-types).
 - **`jobs/platform-jobs.json`** déclare les jobs sans tenant.
 - **Les scripts** sont résolus par rapport au **répertoire de base**, qui forme un « pool » partagé entre tenants : `"script": "jobs/reconciliation.js"` désigne `<répertoire de base>/jobs/reconciliation.js`. Un script manquant n'empêche pas le démarrage : seule l'exécution concernée échoue.
 
@@ -292,13 +292,13 @@ Exemple minimal, dans `configDir` :
 }
 ```
 
-Les déclencheurs `manual`/`queue`/`dependency` sont démarrés et arrêtés en mémoire sur chaque nœud, pas par Quartz : un changement les concernant met jusqu'à `TSS_EVENT_TRIGGER_REFRESH_SECONDS` (30 s par défaut) à atteindre tous les nœuds. `queue` a besoin de la connexion broker propre à TSS ([§5](#5-la-configuration-propre-à-tss), clés `TSS_QUEUE_*`) ; `dependency` a besoin du script `db/migration/tss_dependency.sql` appliqué sur la base TSS, en plus de `tss_job_execution.sql`.
+Les déclencheurs `manual`/`queue`/`dependency`/`file-watch` sont démarrés et arrêtés en mémoire sur chaque nœud, pas par Quartz : un changement les concernant met jusqu'à `TSS_EVENT_TRIGGER_REFRESH_SECONDS` (30 s par défaut) à atteindre tous les nœuds. `queue` a besoin de la connexion broker propre à TSS ([§5](#5-la-configuration-propre-à-tss), clés `TSS_QUEUE_*`) ; `dependency` a besoin du script `db/migration/tss_dependency.sql` appliqué sur la base TSS, en plus de `tss_job_execution.sql` ; `file-watch` n'a besoin de rien de plus — il ne surveille qu'un répertoire sur disque, aucune connexion externe ni script SQL supplémentaire.
 
 Un `jobs/` vide ou absent n'est pas une erreur : TSS démarre sans job. Dans ce cas, le hot reload et l'API d'administration restent **désactivés jusqu'au prochain redémarrage**.
 
 Au démarrage, TSS crée `jobs/<tenant>/` pour chaque tenant déclaré qui n'en a pas encore. Le répertoire est vide, ou contient un `jobs.json` tiré de `jobs/template.json` si ce fichier existe.
 
-Format complet : [guide développeur](../developer/task-scheduler-guide-v25-2026-12-03.md). Changements à chaud : [opérations](task-scheduling-system-v24-2026-12-03.md#changing-jobs-without-a-restart).
+Format complet : [guide développeur](../developer/task-scheduler-guide-v26-2026-12-16.md). Changements à chaud : [opérations](task-scheduling-system-v25-2026-12-16.md#changing-jobs-without-a-restart).
 
 ## 8. La commande de démarrage
 
@@ -441,7 +441,7 @@ java -jar payos-job-scheduler-<version>-standalone.jar --scheduler-base-dir /opt
 } ]
 ```
 
-`triggers` liste chaque déclencheur déclaré sur ce job — un déclencheur événementiel (`manual`/`queue`/`dependency`) y apparaît avec `"nextFireTime": null`/`"previousFireTime": null`, puisqu'il n'a pas d'échéance propre dans Quartz. Les champs `nextFireTime`/`previousFireTime` au niveau du job sont le plus proche/le plus récent parmi ses seuls déclencheurs temporels. Sans `--tenant`, tous les jobs sont listés. Un job plateforme a `"tenantId" : null`.
+`triggers` liste chaque déclencheur déclaré sur ce job — un déclencheur événementiel (`manual`/`queue`/`dependency`/`file-watch`) y apparaît avec `"nextFireTime": null`/`"previousFireTime": null`, puisqu'il n'a pas d'échéance propre dans Quartz. Les champs `nextFireTime`/`previousFireTime` au niveau du job sont le plus proche/le plus récent parmi ses seuls déclencheurs temporels. Sans `--tenant`, tous les jobs sont listés. Un job plateforme a `"tenantId" : null`.
 
 ### 11.5 `trigger`
 
@@ -508,7 +508,7 @@ Pour un cluster, démarrez plusieurs processus avec :
 - le **même `TSS_SCHEDULER_INSTANCE_NAME`** ;
 - un **contenu `jobs/` identique** sur tous les nœuds.
 
-Un seul nœud déclenche un trigger donné, et les jobs d'un nœud arrêté sont repris par les autres. Un nœud dont les fichiers `jobs/` diffèrent réconcilierait tout le cluster vers sa propre version à son démarrage. Utilisez un volume partagé, ou un artefact unique déployé par le même pipeline. Détails : [opérations, Clustering](task-scheduling-system-v24-2026-12-03.md#clustering).
+Un seul nœud déclenche un trigger donné, et les jobs d'un nœud arrêté sont repris par les autres. Un nœud dont les fichiers `jobs/` diffèrent réconcilierait tout le cluster vers sa propre version à son démarrage. Utilisez un volume partagé, ou un artefact unique déployé par le même pipeline. Détails : [opérations, Clustering](task-scheduling-system-v25-2026-12-16.md#clustering).
 
 ## 13. Mode embarqué (TSS dans `payos-runtime`)
 
@@ -532,7 +532,7 @@ TSS peut aussi tourner dans le processus du runtime. Il n'y a alors pas de comma
 4. **Démarrage.** Il se fait avec le runtime : `java -jar payos-runtime-<version>.jar --bundle-path <bundle>`. Les lignes de log de TSS apparaissent dans celles du runtime. Un problème propre à TSS est logué sans arrêter le runtime.
 5. **CLI.** Utilisez le jar standalone avec `TSS_DB_URL` (et les identifiants) **et** `TSS_SCHEDULER_INSTANCE_NAME` égaux aux valeurs du bloc `task-scheduler`.
 
-Référence des clés : [configuration](../configuration/task-scheduling-system-v14-2026-12-03.md#embedded-mode--the-task-scheduler-block-of-payosjson).
+Référence des clés : [configuration](../configuration/task-scheduling-system-v15-2026-12-16.md#embedded-mode--the-task-scheduler-block-of-payosjson).
 
 ## 14. Dépannage du démarrage
 
@@ -550,11 +550,11 @@ Référence des clés : [configuration](../configuration/task-scheduling-system-
 | Hot reload ou API d'administration absents | Aucun job n'était déclaré au démarrage ([§7](#7-les-jobs)), ou bien `TSS_HOT_RELOAD_ENABLED=false` ou `TSS_ADMIN_HTTP_PORT` absent. Pour l'API, cherchez aussi un `WARN` « Failed to start the TSS admin HTTP endpoint ». |
 | Driver Oracle introuvable | Il n'est pas inclus dans le jar : voir [§8.4](#84-ajouter-un-driver-jdbc-par-exemple-oracle). |
 
-Autres symptômes en fonctionnement : [opérations, Troubleshooting](task-scheduling-system-v24-2026-12-03.md#troubleshooting).
+Autres symptômes en fonctionnement : [opérations, Troubleshooting](task-scheduling-system-v25-2026-12-16.md#troubleshooting).
 
 ## 15. Voir aussi
 
-- [Opérations TSS](task-scheduling-system-v24-2026-12-03.md) — modes de déploiement, réconciliation, hot reload, administration, historique, métriques, cluster.
-- [Configuration TSS](../configuration/task-scheduling-system-v14-2026-12-03.md) — référence des clés.
-- [Guide développeur TSS](../developer/task-scheduler-guide-v25-2026-12-03.md) — écrire et configurer des jobs.
-- [Diagramme de classes TSS](../architecture/job-scheduler-class-diagram-v25-2026-11-30.md) — conception interne.
+- [Opérations TSS](task-scheduling-system-v25-2026-12-16.md) — modes de déploiement, réconciliation, hot reload, administration, historique, métriques, cluster.
+- [Configuration TSS](../configuration/task-scheduling-system-v15-2026-12-16.md) — référence des clés.
+- [Guide développeur TSS](../developer/task-scheduler-guide-v26-2026-12-16.md) — écrire et configurer des jobs.
+- [Diagramme de classes TSS](../architecture/job-scheduler-class-diagram-v26-2026-12-16.md) — conception interne.

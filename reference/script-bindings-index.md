@@ -44,7 +44,7 @@ Quick reference for the `$` bindings injected into API scripts. Full explanation
 
 ## Task Scheduling System job scripts
 
-Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller set of bindings, plus a `context` argument passed to their `execute(context)` function. None of the API-script bindings above (`$Request`, `$Response`, `$Api`, ...) exist there. Full explanations are in the [TSS developer guide](../developer/task-scheduler-guide-v25-2026-12-03.md).
+Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller set of bindings, plus a `context` argument passed to their `execute(context)` function. None of the API-script bindings above (`$Request`, `$Response`, `$Api`, ...) exist there. Full explanations are in the [TSS developer guide](../developer/task-scheduler-guide-v26-2026-12-16.md).
 
 | Binding | Present when | Purpose |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller 
 | `$Metrics` | Always | `record(name, type, value, unit, tags)` (`JobMetricsBinding`) — custom Prometheus metric, tags masked via `SensitiveFieldMasker`. |
 | `$Insight` | Always | `emit(insight)` (`JobInsightBinding`) — business/usage insight via the Analytics facade (`"job_insight_emitted"`), payload masked via `SensitiveFieldMasker`; silent no-op for a platform-level job (no tenant). |
 | `$Rules` | Always | `evaluate(facts)` (`JobRulesBinding`, wraps `IRuleEngine` via TSS's own `TssRuleEngines#resolve(tenantId)`) — entirely independent of the kernel's own per-application `$Rules`/`RuleEngines`; backed by `jobs/<tenantId>/rules/*.drl` + `jobs/platform-rules/*.drl`, never the kernel's app-scoped rule base. **Pass-through no-op**, not an exception, when no TSS rule engine is configured or no compiled rule base applies — same convention as the kernel's own `$Rules`. |
-| `$Trigger` | Always | What caused this execution (`TriggerBinding`): `getType()`/`getId()` always set (`"cron"`/`"nightly"`, `"manual"`/`"manual"`...); `getEventId()`/`getTriggeredBy()`/`getPayload()`/`getAttributes()`/`getUpstream()` only for an event-driven firing (`manual`/`queue`/`dependency`) — `null` for a `cron`/`interval`/`once` firing. |
+| `$Trigger` | Always | What caused this execution (`TriggerBinding`): `getType()`/`getId()` always set (`"cron"`/`"nightly"`, `"manual"`/`"manual"`...); `getEventId()`/`getTriggeredBy()`/`getPayload()`/`getAttributes()`/`getUpstream()` only for an event-driven firing (`manual`/`queue`/`dependency`/`file-watch`) — `null` for a `cron`/`interval`/`once` firing; `getPayload()` is `{path, fileName, sizeBytes, lastModified}` for `file-watch`. |
 | `context` (argument of `execute`) | Always | `getJobId()`, `getTenantId()`, `getScriptPath()`, `getFiredAt()`, `getArguments()` (the job's `arguments` object from `jobs.json`, stored in the scheduler and identical on every node), plus `getDb()`, `getPlatformDb()`, `getParallel()`, `getQueue()`, `getRules()`, `getLogger()`, `getMetrics()`, `getInsight()`. |
 
 ## Java interop

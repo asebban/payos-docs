@@ -304,7 +304,7 @@ Wired into `BootServer` since 2026-07-27 (`ConnectorFrameworkInitializer`). Do n
 
 See also `applications[]`'s `rules.path` key, above.
 
-## `task-scheduler` (Task Scheduling System) — [task-scheduling-system-v14-2026-12-03.md](../configuration/task-scheduling-system-v14-2026-12-03.md)
+## `task-scheduler` (Task Scheduling System) — [task-scheduling-system-v15-2026-12-16.md](../configuration/task-scheduling-system-v15-2026-12-16.md)
 
 Defined in `ma.s2m.payos.scheduler.config.IJobConfigSpec` (`payos-job-scheduler`), not in `IConfigSpec`. In embedded mode these fields are read from the `task-scheduler` block of `payos.json`; in standalone mode the same fields are read from `tss-config.json` (blocks `database`, `scheduler`, `jobs`, `admin`), each overridable by the environment variable or system property shown.
 

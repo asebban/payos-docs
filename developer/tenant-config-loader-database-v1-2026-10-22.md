@@ -1,8 +1,8 @@
 # tenant-config-loader-database — Setup Guide
 
 **Created:** 2026-10-10
-**Last updated:** 2026-10-13
-**Version:** 4
+**Last updated:** 2026-12-20
+**Version:** 6 — v5 added `identity-service.*` columns (§4.2/§5), assuming `type: "keycloak"` — see §4.2's note on why this block, unlike `security`/`quota`, can't be a type-agnostic field set. v6 fixes a real bug that surfaced from that addition: a registry table missing one of this loader's optional columns entirely (not just blank for a given row) used to crash the whole loader with a JDBC "column not found" error, contrary to what §4.2 already (incorrectly) claimed. §4.2 and §9 now describe the actual, now-correct behavior.
 
 ## 1. What this module does
 
@@ -12,7 +12,7 @@ It deliberately reuses `platform-database-service`'s own connection details (the
 
 It does not reuse `$PlatformDB`'s own runtime connection pool or Hibernate session factory — that object does not exist yet at the point in boot where this loader runs. Instead it opens its own short-lived, plain JDBC connection, reads the registry table once, and closes it.
 
-Every mapped field — database connection, `security`, `quota` — has its **own scalar registry column**: there is no JSON blob column anywhere in this design. Each field is independently configurable and independently optional (see §4.2).
+Every mapped field — database connection, `security`, `quota`, `identity-service` — has its **own scalar registry column**: there is no JSON blob column anywhere in this design. Each field is independently configurable and independently optional (see §4.2).
 
 A separate, independently opt-in companion (`TenantRegistryChangePoller`, §10) can watch the table for changes and trigger a live reload without a process restart.
 
@@ -103,6 +103,15 @@ Only `enabled` and `table` are required; every `*Column` key is optional, and mo
     "quotaEnabledColumn": "quota_enabled",
     "quotaRequestsPerMinuteColumn": "quota_requests_per_minute",
 
+    "identityServiceTypeColumn": "identity_service_type",
+    "identityServiceBaseUrlColumn": "identity_service_base_url",
+    "identityServiceRealmColumn": "identity_service_realm",
+    "identityServiceClientIdColumn": "identity_service_client_id",
+    "identityServiceClientSecretColumn": "identity_service_client_secret",
+    "identityServiceLoginClientIdColumn": "identity_service_login_client_id",
+    "identityServiceLoginClientSecretColumn": "identity_service_login_client_secret",
+    "identityServiceTimeoutSecondsColumn": "identity_service_timeout_seconds",
+
     "pollEnabled": false,
     "pollIntervalSeconds": 10,
     "changeDetectionColumn": "updated_at"
@@ -143,13 +152,23 @@ Field reference (constants live in `ITenantConfigLoaderSpec.TenantConfigLoader`,
 | `securityAllowedOriginsColumn` | no | `security_allowed_origins` (comma-separated, see §4.3) |
 | `quotaEnabledColumn` | no | `quota_enabled` |
 | `quotaRequestsPerMinuteColumn` | no | `quota_requests_per_minute` |
+| `identityServiceTypeColumn` | no | `identity_service_type` — rarely overridden per tenant, see note below |
+| `identityServiceBaseUrlColumn` | no | `identity_service_base_url` |
+| `identityServiceRealmColumn` | no | `identity_service_realm` — usually left unset, see note below |
+| `identityServiceClientIdColumn` | no | `identity_service_client_id` |
+| `identityServiceClientSecretColumn` | no | `identity_service_client_secret` |
+| `identityServiceLoginClientIdColumn` | no | `identity_service_login_client_id` |
+| `identityServiceLoginClientSecretColumn` | no | `identity_service_login_client_secret` |
+| `identityServiceTimeoutSecondsColumn` | no | `identity_service_timeout_seconds` |
 | `pollEnabled` | no | `false` — see §10 |
 | `pollIntervalSeconds` | no | `10` — see §10 |
 | `changeDetectionColumn` | no | `updated_at` — see §10 |
 
-Every field is read independently: a row with only `db_url`/`db_username` filled in and every `security_*`/`quota_*` column blank contributes a tenant with no `security`/`quota` block at all (not an empty one) — `loadMultitenancyConfig` then applies the bootstrap-level default for that whole block, exactly as for a JSON-declared tenant that never set it either.
+Every field is read independently: a row with only `db_url`/`db_username` filled in and every `security_*`/`quota_*`/`identity_service_*` column blank contributes a tenant with no `security`/`quota`/`identity-service` block at all (not an empty one) — `loadMultitenancyConfig` then applies the bootstrap-level default for that whole block, exactly as for a JSON-declared tenant that never set it either.
 
-If the table doesn't have a matching column for one of the optional fields, simply omit that field's key from this block — `TenantConfigLoader` never fails on a missing optional column, it just leaves that field out of the contributed tenant config.
+If the table doesn't have a matching column for one of the optional fields, simply omit that field's key from this block — `TenantConfigLoader` never fails on a missing optional column, it just leaves that field out of the contributed tenant config. This is checked once per query, against the result set's own column list (`ResultSetMetaData`), not assumed: a registry table that predates a given field group entirely (e.g. one written before `identity-service.*` existed) is handled the same way as one where that group's columns are simply blank for every row — the whole block is omitted, nothing throws.
+
+**`identity-service.*` assumes `type: "keycloak"`, unlike `security`/`quota`.** `security` and `quota` each have one fixed field set regardless of configuration, because they're tied to one mechanism (pac4j/OIDC login, the platform's own quota counter). `identity-service` is a real SPI (`IIdentityProviderFactory`) — a different `type` could need entirely different parameters — so the columns above are specifically the `iam-service-keycloak` field set, the only shipped implementation today. A deployment adding a second `IIdentityProviderFactory` type would need its own extension of this loader, or a hand-written `multitenancy.json` override for that type's tenants instead. `identity_service_realm` is normally left blank: `KeycloakConfig` (`iam-service-keycloak`) automatically defaults `realm` to the tenant id itself when `realm` isn't set anywhere — see [configuration/identity-service-v1-2026-12-19.md §3](../configuration/identity-service-v1-2026-12-19.md#3-per-tenant-override-and-the-automatic-realm-default). Only set `identity_service_realm` for a tenant whose realm name doesn't match its tenant id.
 
 ### 4.3 `securityAllowedOriginsColumn` is a comma-separated list, not a scalar
 
@@ -192,11 +211,19 @@ CREATE TABLE tenant_registry (
     security_allowed_origins          VARCHAR(512),
     quota_enabled                     VARCHAR(16),
     quota_requests_per_minute         VARCHAR(16),
+    identity_service_type             VARCHAR(32),
+    identity_service_base_url         VARCHAR(256),
+    identity_service_realm            VARCHAR(64),
+    identity_service_client_id        VARCHAR(64),
+    identity_service_client_secret    VARCHAR(64),
+    identity_service_login_client_id      VARCHAR(64),
+    identity_service_login_client_secret  VARCHAR(64),
+    identity_service_timeout_seconds  VARCHAR(16),
     updated_at                        TIMESTAMP
 );
 ```
 
-Only `tenant_id`/`db_url`/`db_username` need `NOT NULL` in practice — every other column may be left `NULL`/blank per tenant, and that field (or, if every `security_*`/`quota_*` column is blank, the whole block) is simply omitted for that tenant.
+Only `tenant_id`/`db_url`/`db_username` need `NOT NULL` in practice — every other column may be left `NULL`/blank per tenant, and that field (or, if every `security_*`/`quota_*`/`identity_service_*` column is blank, the whole block) is simply omitted for that tenant.
 
 A row with a blank/null `tenant_id` (or whatever column `tenantIdColumn` names) is skipped with a warning log, not an error — it never aborts the whole load. If the table has zero matching rows, the loader contributes nothing (same as if it were disabled).
 
@@ -256,7 +283,7 @@ This module requires `payos-foundation` 2.3.0-RELEASE or later (for `IConfigLoad
 
 ## 9. Test coverage
 
-`TenantConfigLoaderTest` (H2 in-memory, 7 tests) covers: no contribution when the `tenant-config-loader` block is absent, no contribution when `enabled` is not `true`, a full worked row mapping every database-connection field (with `security`/`quota` correctly absent when their columns are blank), a full worked row mapping every `security`/`quota` field from its own column — including a blank cell being omitted and the comma-separated `allowedOrigins` column becoming a real list, rows with a blank tenant ID being skipped without aborting the rest, no contribution when the table is empty, and `IllegalStateException` when `platform-database-service` itself isn't configured.
+`TenantConfigLoaderTest` (H2 in-memory, 9 tests) covers: no contribution when the `tenant-config-loader` block is absent, no contribution when `enabled` is not `true`, a full worked row mapping every database-connection field (with `security`/`quota`/`identity-service` correctly absent when their columns are blank), a full worked row mapping every `security`/`quota` field from its own column — including a blank cell being omitted and the comma-separated `allowedOrigins` column becoming a real list, a full worked row mapping `identity-service`'s own columns (with a blank `identity_service_realm` correctly omitted rather than stored as an empty value, left for `KeycloakConfig` to default from the tenant id), **a registry table with none of `security`/`quota`/`identity-service`'s columns at all still loading its tenant cleanly** (the v6 fix — this reproduces the real failure a pre-existing, narrower `payos-job-scheduler` registry table hit the first time `identity-service.*` columns were added), rows with a blank tenant ID being skipped without aborting the rest, no contribution when the table is empty, and `IllegalStateException` when `platform-database-service` itself isn't configured.
 
 `TenantRegistryChangePollerTest` (H2 in-memory, 4 tests) covers: a real registry update being detected and triggering the sentinel-file write within one poll interval, no trigger when nothing changes across several polls, and the poller not starting at all when either `pollEnabled` or the loader's own `enabled` is missing/false.
 

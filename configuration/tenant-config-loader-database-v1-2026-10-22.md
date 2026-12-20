@@ -1,6 +1,6 @@
 Created: 2026-10-22
-Last updated: 2026-10-22
-Version: 1
+Last updated: 2026-12-20
+Version: 3 — v2 added `identity-service.*` columns, assuming `type: "keycloak"` (see that section for why this block can't be a type-agnostic field set the way `security`/`quota` are). v3 fixes a bug the v2 addition surfaced: a registry table missing one of this loader's optional columns entirely used to crash the whole loader instead of simply omitting that field — see [developer/tenant-config-loader-database.md §9](../developer/tenant-config-loader-database-v1-2026-10-22.md#9-test-coverage) for the regression test that reproduces it.
 
 # `tenant-config-loader` — database-backed tenant registry
 
@@ -81,6 +81,21 @@ Every `security.*` field is independently optional: a column that is unset or bl
 
 Same independently-optional, whole-block-omitted-if-empty semantics as `security.*` above.
 
+### `identity-service.*` — assumes `type: "keycloak"` (one column per field)
+
+| Key | Default column |
+| --- | --- |
+| `identityServiceTypeColumn` | `identity_service_type` — rarely overridden per tenant |
+| `identityServiceBaseUrlColumn` | `identity_service_base_url` |
+| `identityServiceRealmColumn` | `identity_service_realm` — usually left unset, see below |
+| `identityServiceClientIdColumn` | `identity_service_client_id` |
+| `identityServiceClientSecretColumn` | `identity_service_client_secret` |
+| `identityServiceLoginClientIdColumn` | `identity_service_login_client_id` |
+| `identityServiceLoginClientSecretColumn` | `identity_service_login_client_secret` |
+| `identityServiceTimeoutSecondsColumn` | `identity_service_timeout_seconds` |
+
+Unlike `security.*`/`quota.*`, `identity-service` is backed by a real SPI (`IIdentityProviderFactory`) rather than one fixed mechanism, so this field set is specifically `iam-service-keycloak`'s own parameters — the only shipped implementation today, not a type-agnostic shape. `identityServiceRealmColumn` is normally left unset: `KeycloakConfig` defaults `realm` to the tenant id itself whenever `realm` isn't set anywhere, so most deployments only need `identityServiceBaseUrlColumn`/`identityServiceClientIdColumn`/`identityServiceClientSecretColumn` (or none at all, if every tenant shares the global `identity-service.configuration.parameters`). Same independently-optional, whole-block-omitted-if-empty semantics as `security.*` above. See [identity-service-v1-2026-12-19.md §3](identity-service-v1-2026-12-19.md#3-per-tenant-override-and-the-automatic-realm-default) for the full per-tenant resolution order.
+
 ### Live reload (`TenantRegistryChangePoller`)
 
 Off by default, even when the loader itself is enabled — this starts a background thread and periodically opens connections for the life of the process, a second, independent opt-in.
@@ -99,3 +114,4 @@ See [developer/tenant-config-loader-database.md](../developer/tenant-config-load
 - [Developer: tenant-config-loader-database](../developer/tenant-config-loader-database-v1-2026-10-22.md) — worked table/script example, full column reference with a target-config-field mapping, live-reload caveats.
 - [Multi-tenancy](multi-tenancy.md) — the `multitenancy.tenants` shape this loader contributes into.
 - [Platform database service](platform-database-service.md) — the connection block this loader reuses.
+- [`identity-service` configuration](identity-service-v1-2026-12-19.md) — the per-tenant `identity-service` override this loader's `identity-service.*` columns populate, including the automatic `realm`-from-tenant-id default.

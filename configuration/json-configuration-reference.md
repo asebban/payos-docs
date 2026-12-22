@@ -43,6 +43,7 @@
     - [3.17 `sliding-window-service` (bootstrap.json)](#317-sliding-window-service-bootstrapjson)
     - [3.18 `editor-secret-service` (bootstrap.json)](#318-editor-secret-service-bootstrapjson)
     - [3.19 `connectors.json` (fichier séparé, racine runtime)](#319-connectorsjson-fichier-séparé-racine-runtime)
+    - [3.20 `$XmlValidator` — pas de bloc de configuration](#320-xmlvalidator--pas-de-bloc-de-configuration)
   - [4. manifest.json — Déclaration de capability](#4-manifestjson--déclaration-de-capability)
   - [5. Résolution hiérarchique des valeurs](#5-résolution-hiérarchique-des-valeurs)
   - [6. Constantes et valeurs par défaut](#6-constantes-et-valeurs-par-défaut)
@@ -929,7 +930,15 @@ Pour ajouter un provider personnalisé, implémenter `ISecretProviderFactory` et
 
 ### 3.13 `extensions-dir` (bootstrap.json)
 
-Répertoire de JARs Java chargés au démarrage et rendus accessibles aux scripts JavaScript via `Java.type()`. Permet d'appeler n'importe quelle classe Java publique d'une bibliothèque tierce sans déclarer de dépendance Maven dans le kernel.
+> **Depuis le 2026-12-21 : `Java.type()` est totalement bloqué pour les scripts.** Le répertoire
+> `extensions-dir` et le chargement des JARs ci-dessous restent fonctionnels, mais plus aucun
+> script ne peut résoudre une classe via `Java.type()`, y compris celles d'un JAR d'extension.
+> Le jeu fixe de types JDK que les scripts utilisaient ainsi (`UUID`, `Date`, `Long`, ...) est
+> désormais exposé via le binding `$Types` — voir
+> [developer/scripting-bindings.md#types](../developer/scripting-bindings.md#types) et
+> [developer/java-extensions.md](../developer/java-extensions.md).
+
+Répertoire de JARs Java chargés au démarrage. Historiquement rendu accessible aux scripts JavaScript via `Java.type()` — ce n'est plus le cas (voir l'encadré ci-dessus).
 
 ```json
 "extensions-dir": "./extensions"
@@ -957,16 +966,16 @@ Au démarrage, `ExtensionLoader` :
 4. Enregistre ce classloader dans `PayOSConfig` comme `extensionClassLoader`.
 5. `PolyglotScriptingEngine` injecte ce classloader dans chaque contexte GraalVM via `.hostClassLoader()`.
 
-La chaîne de délégation garantit que `Java.type()` résout à la fois les classes des JARs d'extension **et** toutes les classes du fat JAR (kernel PayOS).
+Cette chaîne de délégation existe toujours, mais n'a plus aucun effet observable depuis un script : `allowHostClassLookup` refuse désormais toute résolution avant même que ce classloader ne soit consulté.
 
 #### Rechargement à chaud
 
 Lorsque la configuration est rechargée (hot-reload via `ConfigWatcher`), `ExtensionLoader.initialize()` est rappelé. Les contextes GraalVM créés pour les requêtes suivantes utilisent le nouveau classloader ; les contextes déjà ouverts ne sont pas affectés.
 
-#### Utilisation dans les scripts JS
+#### Utilisation dans les scripts JS (ne fonctionne plus depuis le 2026-12-21)
 
 ```javascript
-// api/process-iso.js
+// api/process-iso.js — NE FONCTIONNE PLUS : Java.type() lève une exception.
 var IsoParser = Java.type('com.acme.iso.IsoParser');
 var parser    = new IsoParser();
 var message   = parser.parse($Request.getBodyAsString());
@@ -974,14 +983,7 @@ var message   = parser.parse($Request.getBodyAsString());
 $Response.setJsonBody({ pan: message.get('PAN'), amount: message.get('AMOUNT') });
 ```
 
-Les classes du fat JAR (kernel) sont également accessibles :
-
-```javascript
-var ObjectMapper = Java.type('com.fasterxml.jackson.databind.ObjectMapper');
-var mapper = new ObjectMapper();
-```
-
-> **Contrainte de sécurité :** le prédicat `allowHostClassLookup` reste actif — `java.lang.System` est toujours bloquée. Toutes les autres classes accessibles via le classloader peuvent être instanciées depuis les scripts.
+> **Contrainte de sécurité actuelle :** le prédicat `allowHostClassLookup` refuse désormais **toute** classe, sans exception — ni `java.lang.System`, ni une classe JDK ordinaire, ni une classe d'un JAR d'extension. Il n'existe aujourd'hui aucun mécanisme général de remplacement pour appeler une bibliothèque Java tierce depuis un script ; voir [developer/java-extensions.md](../developer/java-extensions.md) pour les options (binding dédié, connecteur).
 
 #### Structure de déploiement
 
@@ -1231,6 +1233,22 @@ Ces quatre clés (`connectors`, `connectors[].type/name/jar/parameters`) sont de
 Les JARs eux-mêmes sont scannés dans `<runtimeBaseDir>/connectors/`. Chaque tenant déclaré dans [3.4 `multitenancy`](#34-multitenancy) voit la même liste de connecteurs partagée (pas de `connectors.json` par tenant aujourd'hui) ; en l'absence de multitenancy, un tenant `"default"` unique est utilisé.
 
 Pour la couverture complète (résolution des credentials `${...}`, hot-reload, idempotence/déduplication plateforme, politique de retry, persistance de l'état d'exécution, routage DLQ, diagnostics), voir le document dédié : [connector-framework-parameters-v5-2026-12-09.md](connector-framework-parameters-v5-2026-12-09.md).
+
+---
+
+### 3.20 `$XmlValidator` — pas de bloc de configuration
+
+`XmlValidator` (`payos-kernel`, package `ma.s2m.payos.xmlvalidation`) n'a pas de bloc `bootstrap.json` : il est **sans état**, et reçoit à chaque appel les chemins de fichiers dont il a besoin — rien à activer ni à configurer à l'avance. Le binding `$XmlValidator` est donc toujours disponible dans les scripts API/hooks, comme `$Types`, placé directement dans le scope par `ApiResourceHandler`/`HookEngine`. Deux méthodes indépendantes :
+
+```javascript
+// Transformation : applique un template XSLT, retourne le texte produit
+var output = $XmlValidator.transform(xmlPath, xsltPath);
+
+// Validation : vérifie contre un schéma XSD
+var result = $XmlValidator.validate(xmlPath, xsdPath);
+```
+
+Tous les chemins sont résolus comme n'importe quel autre chemin configuré (absolu tel quel, relatif par rapport au runtime base directory). Documentation détaillée (sémantique de la validation XSD, exemples complets, sécurité XXE) : [configuration/xml-validator-service.md](xml-validator-service.md).
 
 ---
 

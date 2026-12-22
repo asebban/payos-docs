@@ -18,7 +18,7 @@ The core is **never** modified to add a business feature. New behavior is delive
 
 - writing / extending **JavaScript** application/capability resources (the primary mechanism), using all [extensibility mechanisms](./extensibility.md).
 - plugging in **service connectors** (database, queue, secret, webhook, ...) through the SPI,
-- dropping in **Java extensions** callable from scripts via `Java.type()`, and
+- dropping in **Java extensions** (no longer script-callable since `Java.type()` is fully blocked — see [extensibility.md §5](./extensibility.md#5-java-extensions)), and
 - plugging in **new TCP handlers** as encoder / decoder and handler.
 - adding **transport providers** for new protocols.
 

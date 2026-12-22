@@ -74,7 +74,7 @@ PayOS extends without modifying the core through nine distinct mechanisms. Knowi
 | **Service connectors** | `service-adapters-dir` | Java `ServiceLoader` (SPI) | Database, queue, secret, and (some) webhook providers. |
 | **Notification service** | `service-adapters-dir` | Java `ServiceLoader` (SPI) | `$Notification`; wired into `BootServer`. |
 | **Business/payment connector framework** | `connectors.json` + connector JARs | `ConnectorJarScanner` + descriptor | `$Connector(type[, name]).execute(payload)`. Wired into `BootServer` since 2026-07-27. |
-| **Java extensions** | `extensions-dir` | `Java.type('…')` from scripts | Arbitrary Java libraries callable from JavaScript (e.g. jPOS). |
+| **Java extensions** | `extensions-dir` | ~~`Java.type('…')` from scripts~~ **no longer reachable from scripts** (2026-12-21) | JARs are still loaded, but `Java.type()` is fully blocked; see [architecture/extensibility.md §5](../architecture/extensibility.md#5-java-extensions). |
 | **Transport providers** | bundled / classpath | `ServiceLoader<ServerProvider>` | New protocols (`http`, `tcp`, `queue`, …). |
 | **TCP codec/handler plugins** | `tcp-handlers-dir` | JAR scanning for concrete `TcpMessageDecoder/Encoder/Handler` | Custom wire-format parsing for the TCP transport; decodes bytes to `Request`, encodes `Response` to bytes, and provides message-specific processing logic. |
 

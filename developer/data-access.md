@@ -39,13 +39,14 @@ function execute(request, controlData) {
 **A plain JS `new Date()` does not survive being embedded in the object passed to `$DB.save(...)`/`update(...)`.** GraalVM's interop coerces it into a generic `java.util.HashMap` of its own enumerable properties rather than a real `java.util.Date`, which makes Hibernate's flush fail with `class java.util.HashMap cannot be cast to class java.util.Date` for any property mapped as `type="timestamp"` (or `date`/`time`). Build a genuine host `Date` instead:
 
 ```javascript
-var JavaDate = Java.type("java.util.Date");
 $DB.save("account", {
     owner: $Principal.get("id"),
     balance: 0,
-    createdAt: new JavaDate()   // not new Date()
+    createdAt: $Types.newDate()   // not new Date() — see scripting-bindings.md#types
 });
 ```
+
+(Until 2026-12-21 this used `var JavaDate = Java.type("java.util.Date"); new JavaDate()` — `Java.type()` is now fully blocked, so `$Types.newDate()` is the replacement.)
 
 Found independently twice already (`atomicity-test`/`topic-test` in `client2`) — easy to miss since nothing fails until the write actually flushes, and the stack trace points at Hibernate, not at the script line that built the value.
 

@@ -12,7 +12,7 @@ PayOS adds behavior **without modifying the rigid core**. There are nine distinc
 | **Service adapters** | `service-adapters-dir` | Java `ServiceLoader` (SPI) | Database, queue, secret, and webhook providers. |
 | **Notification service** | `service-adapters-dir` | Java `ServiceLoader` (SPI), `INotificationServiceFactory` | Publisher-side `$Notification` binding; wired into `BootServer` (`NotificationServiceInitializer`). |
 | **Business/payment connector framework** | `connectors.json` + connector JARs | `ConnectorJarScanner` + descriptor (`META-INF/connector.properties`) | `$Connector(type[, name]).execute(payload)` — card networks, switches, PSPs. Wired into `BootServer` since 2026-07-27. See [connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md). |
-| **Java extensions** | `extensions-dir` | `Java.type('…')` from scripts | Arbitrary Java libraries callable from JavaScript (e.g. jPOS). |
+| **Java extensions** | `extensions-dir` | ~~`Java.type('…')` from scripts~~ **no longer reachable from scripts** (2026-12-21) | JARs are still loaded, but `Java.type()` is fully blocked — see §5. |
 | **Transport providers** | bundled / classpath | `ServiceLoader<ServerProvider>` | New protocols (`http`, `tcp`, `queue`, …). |
 | **TCP codec/handler plugins** | `tcp-handlers-dir` | JAR scanning for concrete `TcpMessageDecoder/Encoder/Handler` | Custom wire-format parsing for the TCP transport; decodes bytes to `Request`, encodes `Response` to bytes, and provides message-specific processing logic. |
 
@@ -119,20 +119,26 @@ The shipped connectors are the reference implementations: `queue-service-nats`, 
 
 ## 5. Java extensions
 
-An extension is **any** Java library JAR placed in `extensions-dir`. `ExtensionLoader` builds a `URLClassLoader` over those JARs and registers it as the **host class loader** of the scripting sandbox. Scripts then reach the classes via:
+> **No longer reachable from scripts (2026-12-21).** `Java.type()` is fully blocked by the
+> [scripting sandbox](scripting-engine.md) — `allowHostClassLookup` denies every class
+> unconditionally, including classes from an extension JAR. The mechanism below still loads
+> JARs into a classloader, but no script can resolve any class from it anymore.
+
+An extension is **any** Java library JAR placed in `extensions-dir`. `ExtensionLoader` builds a `URLClassLoader` over those JARs and registers it as the **host class loader** of the scripting sandbox. Scripts used to reach the classes this way:
 
 ```javascript
+// No longer works — Java.type() throws.
 const ISOMsg = Java.type('org.jpos.iso.ISOMsg');
 const msg = new ISOMsg();
 ```
 
-Key differences from connectors:
-
 - An extension implements **no PayOS interface** — it is ordinary Java.
-- It is invoked **from scripts** with `Java.type()`, not auto-discovered by the kernel.
-- Access is still bounded by the [scripting sandbox](scripting-engine.md): blocked classes (e.g. `java.lang.System`) remain unreachable.
+- It was invoked **from scripts** with `Java.type()`, not auto-discovered by the kernel — this is
+  exactly the capability that is now gone.
+- The fixed set of JDK utility types scripts legitimately needed this way is exposed instead
+  through the `$Types` binding (see [developer/scripting-bindings.md#types](../developer/scripting-bindings.md#types)).
 
-This is the mechanism for integrating libraries such as **jPOS** for ISO 8583 message handling. Developer guidance and examples: [developer/java-extensions.md](../developer/java-extensions.md).
+This used to be the mechanism for integrating libraries such as **jPOS** for ISO 8583 message handling; see [developer/java-extensions.md](../developer/java-extensions.md) for what to do instead.
 
 ### Directory resolution (both loaders)
 
@@ -198,11 +204,11 @@ See [configuration/servers.md](../configuration/servers.md) for the complete TCP
 | Share APIs/pages/menus between applications | **application resource inheritance** (`extends`) |
 | Intercept request lifecycle events | **internal hooks** |
 | Add a database/queue/secret/webhook backend | a **service connector** in `service-adapters-dir` |
-| Call an arbitrary Java library from a script | a **Java extension** in `extensions-dir` |
+| Call a JDK type from a script (UUID, Date, ...) | the **`$Types`** binding — no longer a Java extension, see §5 |
 | Add a new network protocol | a **transport provider** |
 | Parse custom wire formats for TCP | a **TCP codec/handler plugin** in `tcp-handlers-dir` |
 
 ## Next
 
 - [Eventing & webhooks](eventing-webhooks.md) — the events capabilities and the pipeline emit.
-- [Developer: Java extensions](../developer/java-extensions.md) — using `Java.type()`.
+- [Developer: Java extensions](../developer/java-extensions.md) — why `Java.type()` no longer works and what to use instead.

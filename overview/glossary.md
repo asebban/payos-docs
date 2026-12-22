@@ -74,9 +74,10 @@ none of which the SPI connector above has any concept of. Wired into `BootServer
 See [configuration/connector-framework-parameters-v5-2026-12-09.md](../configuration/connector-framework-parameters-v5-2026-12-09.md).
 
 **Extension**
-: A Java library JAR placed in `extensions-dir` whose classes become callable from
-JavaScript via `Java.type('com.example.Foo')`. Unlike a connector, an extension implements
-no PayOS interface. See [developer/java-extensions.md](../developer/java-extensions.md).
+: A Java library JAR placed in `extensions-dir`. Until 2026-12-21, its classes were callable
+from JavaScript via `Java.type('com.example.Foo')` — `Java.type()` is now fully blocked, so an
+extension JAR is still loaded but no longer reachable from a script. Unlike a connector, an
+extension implements no PayOS interface. See [developer/java-extensions.md](../developer/java-extensions.md).
 
 **SPI (Service Provider Interface)**
 : A kernel-defined interface (e.g. `ISecretProvider`) implemented in a standalone module

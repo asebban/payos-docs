@@ -19,6 +19,7 @@ For developers **building applications on PayOS**. Applications are written prim
 9. [Vault secret-id secure injection](vault-secret-id-secure-injection.md) — securely injecting the Vault AppRole `secret-id` used by `$Secrets`.
 10. [Cache usage](cache-usage.md) — using `$Cache` (distributed `memory`/`redis` cache, shared across instances/bundles).
 11. [Sliding window counter usage](sliding-window-usage.md) — using `$SlidingWindow` (read-only exact sliding-window quota/rate-limit counter).
+11.1. [XML validator usage](xml-validator-usage.md) — using `$XmlValidator` (always-available, stateless: `transform` applies an XSLT template, `validate` checks against an XSD schema, each taking every file path per call).
 12. [Tenant resolution](tenant-resolution.md) — how PayOS decides which tenant a request belongs to, the exact priority order (authenticated identity first, `X-Tenant-Id` only for anonymous requests), and how to test as a specific tenant locally.
 12.1. [Tenant quota enforcement](tenant-quota-enforcement.md) — how the platform's own per-tenant `requestsPerMinute` quota is counted, and why it's a different counter from `$SlidingWindow`.
 12.2. [Tenant registry in a database table](tenant-config-loader-database-v1-2026-10-22.md) — declaring/managing `multitenancy.tenants` as rows in a database table (`tenant-config-loader-database`) instead of hand-editing JSON, with a worked table/script example and an opt-in live-reload poller.
@@ -29,7 +30,7 @@ For developers **building applications on PayOS**. Applications are written prim
 17. [Internationalization](internationalization.md) — using `$I18n` and the i18n config.
 18. [Server-side i18n for JavaScript APIs](server-side-i18n-js-guide.md) — using `$I18n` from inside API handlers and hooks to return locale-translated messages.
 19. [Webhooks & hooks](webhooks-and-hooks.md) — subscribing to events, `$WebHooks`.
-20. [Java extensions](java-extensions.md) — calling Java libraries via `Java.type()`.
+20. [Java extensions](java-extensions.md) — why `Java.type()` is now fully blocked for scripts, and what to use instead (`$Types`, a new binding, or a connector).
 21. [API documentation](api-documentation.md) — `@payos.openapi` annotations and `pdoc`. For the full reference, see [PayOS OpenAPI documentation guide](./openapi-docs/openapi-documentation-guide.md).
 22. [API contracts](api-contracts.md) — the complete HTTP API surface of the PayOS HTTP transport layer: endpoints, headers, status codes, CORS, security flow, and error contracts.
 23. [Swagger UI configuration](swagger.md) — enabling the built-in Swagger UI and the companion `/openapi.yaml` endpoint.

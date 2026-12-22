@@ -77,7 +77,7 @@ the singleton services that the request pipeline and scripts depend on.
 | `setNotificationServiceFactory` / `getNotificationServiceFactory` | `INotificationServiceFactory` | The `$Notification` provider. |
 | `setConnectorRegistry` / `getConnectorRegistry` | `TenantConnectorRegistry` | The `$Connector` provider — set by `ConnectorFrameworkInitializer` at boot and on hot reload; `null` only when `connectors.json` is absent/empty or no valid connector JARs are found. |
 | `setServiceAdapterClassLoader` / `getServiceAdapterClassLoader` | `ClassLoader` | Loads connector SPI JARs. |
-| `setExtensionClassLoader` / `getExtensionClassLoader` | `ClassLoader` | Loads extension JARs for `Java.type()`. |
+| `setExtensionClassLoader` / `getExtensionClassLoader` | `ClassLoader` | Loads extension JARs; set as the scripting sandbox's `hostClassLoader`, but no longer reachable from scripts since `Java.type()` is fully blocked (see [extensibility.md §5](extensibility.md#5-java-extensions)). |
 | `setRuntimeBaseDirectory` / `getRuntimeBaseDirectory` | `String` | Effective bundle base path for relative resolution. |
 
 Services are registered **once** at bootstrap (and again on reload). The `volatile`
@@ -114,7 +114,7 @@ Hot-reload is **enabled by default** but can be disabled by setting
 ```
 application classloader
         ▲ parent
-extension classloader   (extensions-dir, used by Java.type())
+extension classloader   (extensions-dir; still built, but no script can reach it — Java.type() is blocked)
         ▲ parent
 service-adapter classloader   (service-adapters-dir, used by ServiceLoader SPI)
         ▲ parent

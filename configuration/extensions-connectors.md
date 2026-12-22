@@ -2,10 +2,16 @@
 
 PayOS loads plugin code from the filesystem at runtime through dedicated classloaders. Two
 plugin families exist: **service adapters** (SPI service backends — database, queue, secrets) and
-**extensions** (Java libraries callable from scripts via `Java.type()`). A third, transport
-plugins for TCP, is configured per server. This page covers the discovery paths and
+**extensions** (Java libraries, historically callable from scripts via `Java.type()`). A third,
+transport plugins for TCP, is configured per server. This page covers the discovery paths and
 classloader hierarchy; the design rationale is in
 [architecture/extensibility.md](../architecture/extensibility.md).
+
+> **Extensions are no longer reachable from scripts (2026-12-21).** `Java.type()` is fully
+> blocked for every class, so a JAR placed in `extensions-dir` is still loaded into a
+> classloader, but no script can resolve any of its classes anymore. See
+> [developer/java-extensions.md](../developer/java-extensions.md) for what this changes and what
+> options remain.
 
 > **Not to be confused with the connector *framework*.** The "service adapters" on this page are
 > SPI backend plugins (database/queue/secret factories) selected by `service-adapters-dir` and
@@ -46,15 +52,16 @@ application  →  extension  →  service-adapter  →  runtime
 - `ServiceAdapterLoader` builds the service-adapter classloader from JARs in `service-adapters-dir`; the
   result is set via `PayOSConfig.setServiceAdapterClassLoader(...)`.
 - `ExtensionLoader` builds the extension classloader from JARs in `extensions-dir`; set via
-  `PayOSConfig.setExtensionClassLoader(...)`. This classloader is also used as the GraalVM
-  context host classloader so `Java.type()` can reach whitelisted extension classes.
+  `PayOSConfig.setExtensionClassLoader(...)`. This classloader is still installed as the GraalVM
+  context host classloader, but it has no observable effect from a script anymore: `Java.type()`
+  is fully blocked, so no lookup ever reaches this classloader to resolve against it.
 
 ## What goes where
 
 | Put it in service adapters when… | Put it in extensions when… |
 | --- | --- |
-| It implements an SPI factory (`IDatabaseServiceFactory`, `IQueueClientFactory`, `ISecretProviderFactory`, `IWebhookDispatcherFactory`, `INotificationServiceFactory`). | Scripts need to call its classes via `Java.type()`. |
-| It is selected by a config `type` (e.g. `nats`, `vault`, `http`). | It is a helper library / protocol stack (e.g. jPOS). |
+| It implements an SPI factory (`IDatabaseServiceFactory`, `IQueueClientFactory`, `ISecretProviderFactory`, `IWebhookDispatcherFactory`, `INotificationServiceFactory`, `ICacheStoreFactory`). | (No longer applicable — a script can't reach an extension class via `Java.type()` anymore. See [developer/java-extensions.md](../developer/java-extensions.md).) |
+| It is selected by a config `type` (e.g. `nats`, `vault`, `http`). | — |
 | It needs a JDBC driver or broker client. | — |
 
 > **The session store is the one exception**: `ISessionStoreFactory` is discovered via a

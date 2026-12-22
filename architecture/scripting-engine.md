@@ -1,5 +1,5 @@
-Last updated: 2026-11-30
-Version: 2 — supersedes v1 (unversioned): corrects §"deny by default" — `allowIO(IOAccess.NONE)` does not block filesystem access from a script the way it reads; see the note below the table.
+Last updated: 2026-12-21
+Version: 3 — supersedes v2: `Java.type(...)` is now fully blocked for every class, not just a denylist (see §"The sandbox" and the new `$Types` binding note below). This also removes script access to admin-configured extension JARs — see [developer/java-extensions.md](../developer/java-extensions.md) for the consequence.
 
 # Scripting engine
 
@@ -46,19 +46,20 @@ minimum needed:
 | --- | --- | --- |
 | `allowAllAccess` | `false` | Nothing is allowed unless explicitly granted. |
 | `allowHostAccess` | `HostAccess.ALL` | Scripts may call **public** methods on the host objects explicitly injected as bindings (`$Request`, `$DB`, …). |
-| `allowHostClassLookup` | predicate | `Java.type()` is allowed except for a denylist: one exact class (`java.lang.System`) and three package prefixes that provide file I/O (`java.io.`, `java.nio.file.`, `java.nio.channels.`) — see the note below. |
+| `allowHostClassLookup` | predicate, always `false` | `Java.type()` is fully blocked — **every** class, with no exceptions. Previously an allow-by-default-except-denylist predicate; now unconditional. See the note below. |
 | `allowIO` | `IOAccess.NONE` | Gates GraalVM's own Truffle-level I/O abstraction — the mechanism a guest language with its own native file-I/O primitive (e.g. Python's `open()`) would use. Plain JavaScript has none, so **this setting alone does nothing for a JS script** — see the note below. |
 | `allowCreateThread` | `false` | Scripts cannot spawn threads. |
 | `allowNativeAccess` | `false` | No JNI / native calls. |
 | `allowCreateProcess` | `false` | No process execution. |
-| `hostClassLoader` | extension classloader | When set, `Java.type()` can reach extension JARs (see [extensibility.md](extensibility.md)). |
+| `hostClassLoader` | extension classloader | Still set when an extensions directory is configured, but now has no observable effect on scripts: `allowHostClassLookup` denies the lookup before this classloader is ever consulted. See [extensibility.md](extensibility.md) and [developer/java-extensions.md](../developer/java-extensions.md). |
 
 Consequences for application authors:
 
-- You interact with the platform **only** through the injected `$` bindings and through whitelisted `Java.type()` classes — there is no ambient access to the filesystem, network, threads, or processes.
+- You interact with the platform **only** through the injected `$` bindings — there is no ambient access to the filesystem, network, threads, or processes, and no escape hatch into arbitrary Java classes either.
 - This is what makes it safe to run many tenants' business logic in one JVM.
+- The fixed set of JDK utility types scripts previously reached via `Java.type()` (a real `UUID`, a `Date` Hibernate can persist, a mutable `List`/`ArrayList`, `LinkedHashMap`, `Long`, `Instant`, `Calendar`/`GregorianCalendar`, `SecureRandom`, `Timestamp`) is now exposed instead through the **`$Types`** binding (`TypesBinding`), injected unconditionally like `$Errors`/`$Logger`. It hands back already-constructed host objects through ordinary method return values — a path `allowHostAccess(HostAccess.ALL)` still permits — rather than letting a script name a Java class itself. See [developer/scripting-bindings.md](../developer/scripting-bindings.md#types).
 
-**`allowHostClassLookup`'s denylist is the *only* thing actually preventing filesystem access from a script — `allowIO(IOAccess.NONE)` is not a backstop for it.** Found via a real script (`s2m/upg-sdk-api/lib/secretsProvider.js`, a production bundle) that read and wrote secret material directly to files via `Java.type("java.nio.file.Files")`, entirely outside `$Secrets`/`ISecretProvider` — at the time, the denylist excluded only `java.lang.System`, so nothing stopped it, despite this table's `allowIO` row and this document's own "no ambient access to the filesystem" claim above (both still true in *intent*, neither enforced in fact). A denylist of individual classes would stay leaky (many classes can perform file I/O); this one blocks by package prefix instead — `java.io.*`, `java.nio.file.*`, and `java.nio.channels.*` (which also covers `FileChannel`) wholesale. `java.nio.charset.StandardCharsets` and other `java.nio` members outside those two subpackages are unaffected, since they have no I/O capability of their own. See `PolyglotScriptingEngine.isHostClassLookupAllowed(String)` for the exact list, and `PolyglotScriptingEngineSandboxTest` for the regression coverage (including an end-to-end script attempting `Java.type('java.nio.file.Files')`).
+**`allowHostClassLookup` is now the *only* thing deciding whether a script can reach any host class at all — and it always says no.** This closes, in one move, every variant of the filesystem/thread/process/reflection escape previously fenced off one class or package prefix at a time (found via a real script, `s2m/upg-sdk-api/lib/secretsProvider.js`, that read and wrote secret material directly to files via `Java.type("java.nio.file.Files")`, entirely outside `$Secrets`/`ISecretProvider`, despite this table's `allowIO` row and this document's own "no ambient access" claim above — both true in *intent* only until the denylist was tightened, and inherently incomplete as long as it stayed a denylist at all). It also means a script can no longer reach an admin-configured **extension JAR** class (e.g. a jPOS `ISOMsg`) — see [developer/java-extensions.md](../developer/java-extensions.md) for what that changes for that workflow. See `PolyglotScriptingEngine.isHostClassLookupAllowed(String)` for the implementation and `PolyglotScriptingEngineSandboxTest` for the regression coverage.
 
 ## Execution flow
 

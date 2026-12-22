@@ -1,7 +1,7 @@
 # Scripting bindings reference
 
 Created: 2026-06-05
-Last updated: 2026-12-02
+Last updated: 2026-12-21
 
 Before a script runs, the kernel injects a set of `$`-prefixed **bindings** into the
 scripting context via `scriptingEngine.putMember(name, value)`. They are the only sanctioned
@@ -127,6 +127,47 @@ if (amount <= 0) {
     $Errors.badRequest("amount must be positive");
 }
 ```
+
+### `$Types`
+
+`TypesBinding` — factory methods for the fixed set of JDK utility types scripts need to
+construct, now that `Java.type()` is fully blocked (see [Java interop](#java-interop) below).
+Each method returns an already-constructed host object (a real `UUID`, a real `Date`, ...)
+rather than letting the script resolve a Java class itself.
+
+```javascript
+var id = $Types.randomUUID();                       // java.util.UUID
+var sameId = $Types.uuidFromString(id.toString());
+
+var createdAt = $Types.newDate();                    // java.util.Date — survives $DB.save/update,
+                                                       // unlike a plain JS `new Date()` (see data-access.md)
+var fromEpoch = $Types.dateFromMillis(0);
+
+var list = $Types.newArrayList();                     // mutable java.util.List
+list.add("a");
+var copy = $Types.listOf("a", "b", "c");              // mutable java.util.List seeded with these items
+
+var map = $Types.newLinkedHashMap();                  // java.util.LinkedHashMap, insertion order preserved
+
+var id64 = $Types.parseLong(request.getPathVariables()["id"]); // java.lang.Long
+var seven = $Types.longValueOf(7);
+
+var now = $Types.now();                               // java.time.Instant
+var instant = $Types.instantFromMillis(0);
+var parsed = $Types.parseInstant("2026-01-01T00:00:00Z");
+
+var cal = $Types.newCalendar();                       // java.util.Calendar
+var greg = $Types.newGregorianCalendar();              // java.util.GregorianCalendar
+
+var random = $Types.newSecureRandom();                 // java.security.SecureRandom
+
+var ts = $Types.newTimestamp();                        // java.sql.Timestamp
+var tsFromEpoch = $Types.timestampFromMillis(0);
+```
+
+`$Types` only covers this fixed list. It is not a general replacement for `Java.type()` — a
+script that needs a different Java class (including one from an extension JAR) has no
+mechanism to reach it today; see [java-extensions.md](java-extensions.md).
 
 ### `$Analytics`, `$Metrics`, `$Integration`, `$EventStore`
 
@@ -338,6 +379,26 @@ key by the current tenant, like `$Cache`. See [sliding window counter usage](sli
 var callsThisHour = $SlidingWindow.count("api-calls", 3600000); // windowMillis, not seconds
 ```
 
+### `$XmlValidator`
+
+The `XmlValidator` instance itself, put directly into scope — stateless, nothing to configure, see
+[xml-validator-service.md](../configuration/xml-validator-service.md). Two independent methods,
+each taking every file path it needs as an argument (resolved like any other configured file
+path): `transform(xmlPath, xsltPath)` applies an XSLT template and returns the output as text
+(a generic transform, not a validation); `validate(xmlPath, xsdPath)` checks the document against
+a W3C XSD schema and reports every violation rather than throwing on a rule violation — a
+violation is business data for the script, not a processing failure. Always injected, like
+`$Types`; not injected for Vue pages.
+
+```javascript
+var output = $XmlValidator.transform(xmlPath, xsltPath);
+
+var result = $XmlValidator.validate(xmlPath, xsdPath);
+if (!result.isValid()) {
+    throw new Error("XML validation failed: " + result.getErrors().join(", "));
+}
+```
+
 ### `$I18n`
 
 The internationalization accessor, resolving messages for the request's locale (see
@@ -407,9 +468,11 @@ var result = $Notification.send(
 
 ## Java interop
 
-In addition to bindings, scripts may reach whitelisted Java classes via `Java.type()` (the
-sandbox blocks a denylist such as `java.lang.System`). See
-[Java extensions](java-extensions.md).
+`Java.type()` is fully blocked — scripts cannot reach **any** host Java class this way anymore,
+not even a plain JDK utility class or a class from an admin-configured extension JAR. The fixed
+set of JDK types scripts legitimately needed is exposed instead through [`$Types`](#types)
+above. See [Java extensions](java-extensions.md) for what this changes for the extension-JAR
+workflow.
 
 ## Injection order
 
@@ -419,8 +482,9 @@ the same wiring for the standalone hook-execution path — the two must be kept 
 a binding. Optional bindings (`$DB`, `$PlatformDB`, `$Queue`, `$Secrets`, `$Cache`,
 `$SlidingWindow`, `$I18n`, `$WebHooks`, `$Connector`, `$Notification`) are injected only when their
 service is present (`$DB`/`$PlatformDB` additionally depend on `atomicityScope` — see their
-entries above). `$Analytics`, `$Metrics`, `$Integration`, `$EventStore`, `$Audit`, and
-`$Diagnostics` are always injected, like `$Logger`/`$Errors` — see their entries above for why.
+entries above). `$Analytics`, `$Metrics`, `$Integration`, `$EventStore`, `$Audit`,
+`$Diagnostics`, `$Types`, and `$XmlValidator` are always injected, like `$Logger`/`$Errors` — see
+their entries above for why.
 `$DB`/`$PlatformDB`/`$Audit`/`$Queue` are all injected together, after the request-scoped
 transaction(s) are open — later than every other binding in this list, and later than the
 pre-request hook — never during it; see

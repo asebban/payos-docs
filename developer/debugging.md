@@ -29,8 +29,8 @@ See [operations/observability.md](../operations/observability.md) for the loggin
 | Symptom | Likely cause |
 | --- | --- |
 | `$DB` / `$Queue` / `$Secrets` is `undefined` | The corresponding service is not configured; the binding is injected only when present. See [scripting bindings](scripting-bindings.md). |
-| `Java.type("...")` throws | The class is on the denylist (e.g. `java.lang.System`) or not on the [extensions path](../configuration/extensions-connectors.md). |
-| File/network access fails silently or throws | The sandbox blocks ambient I/O by design — use a binding, connector, or extension. See [scripting engine](../architecture/scripting-engine.md). |
+| `Java.type("...")` throws | Always — `Java.type()` is now fully blocked for every class, with no exceptions. Use [`$Types`](scripting-bindings.md#types) for a JDK utility type, or see [java-extensions.md](java-extensions.md) for anything else. |
+| File/network access fails silently or throws | The sandbox blocks ambient I/O by design — use a binding or connector. See [scripting engine](../architecture/scripting-engine.md). |
 | Resource not found | The `extends` chain or capability activation; a capability resource resolves only when active. See [application model](application-model.md). |
 | Request rejected before your script runs | Tenant policy: no resolvable tenant. Enable the dev-only tenant simulator or send `X-Tenant-Id`. See [multi-tenancy](../architecture/multi-tenancy.md). |
 | Old code still runs after editing | Confirm [hot reload](../operations/hot-reload.md) picked up the change, or restart. |

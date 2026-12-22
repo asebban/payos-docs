@@ -1460,11 +1460,17 @@ The PayOS UI frontend (`page/index.html` + `page/app/`) has no build step — th
 
 These mechanisms affect the **classpath and the deployment of the runtime** (JARs, directories plugins). They are rarely needed for a standard customization mission; they meet customer needs **specific to the protocol or third-party system**. Before you implement, **validate the approach with the editor** (impact on maintenance, security and runtime version upgrades).
 
-### 13.1 Java Extensions (`extensions-dir`)
+### 13.1 Java Extensions (`extensions-dir`) — no longer script-callable (2026-12-21)
 
-If the customer requires a specific Java library (e.g. **jPOS** for ISO 8583), it can be made accessible to scripts via `Java.type()`:
+> **`Java.type()` is now fully blocked for every class.** The example below, which used to work,
+> **no longer executes** — do not propose this mechanism to a customer for a new need. If a
+> customer needs a specific Java library (e.g. **jPOS** for ISO 8583), see
+> [developer/java-extensions.md](../developer/java-extensions.md) for the current options (a
+> narrowly-scoped kernel binding, or a connector) and validate the approach with the editor as
+> usual.
 
 ```javascript
+// No longer works — Java.type() throws.
 function execute(request, controlData) {
     var ISOMsg = Java.type("org.jpos.iso.ISOMsg");
     var msg = new ISOMsg();
@@ -1474,9 +1480,9 @@ function execute(request, controlData) {
 }
 ```
 
-- Either drop the JAR (and its dependencies) or a fat Jar (to be built in an empty project) in `extensions-dir`.
-- No PayOS interface to implement — third-party library as is.
-- `java.lang.System` and low-level I/O remain **blocked** by the sandbox no matter what.
+A fixed set of JDK types (UUID, Date, List, Long, Instant, Calendar, SecureRandom, Timestamp, ...)
+that scripts used to reach this way is still available, through the **`$Types`** binding — see
+[developer/scripting-bindings.md#types](../developer/scripting-bindings.md#types).
 
 Reference: [developer/java-extensions.md](../developer/java-extensions.md), [configuration/json-configuration-reference.md §3.13](../configuration/json-configuration-reference.md#313-extensions-dir-bootstrapjson).
 

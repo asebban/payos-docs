@@ -16,6 +16,7 @@ Quick reference for the `$` bindings injected into API scripts. Full explanation
 | `$Library` | loader | Load shared JS from `lib/`. |
 | `$Logger` | SLF4J logger | Plain log line, message + level only. |
 | `$Errors` | `ErrorsProxy` | Typed business errors (`badRequest`, `notFound`, `conflict`, ...). |
+| `$Types` | `TypesBinding` | Factories for a fixed set of JDK types (`UUID`, `Date`, `List`/`ArrayList`, `LinkedHashMap`, `Long`, `Instant`, `Calendar`/`GregorianCalendar`, `SecureRandom`, `Timestamp`) — the replacement for `Java.type()`, now fully blocked. |
 | `$Analytics` | `AnalyticsBinding` (wraps the `AnalyticsRecorder` static facade; `logEvent`; best-effort — errors logged, never thrown) | [scripting-bindings.md](../developer/scripting-bindings.md), [event-category-payload-contracts-v8-2026-09-14.md](../developer/event-category-payload-contracts-v8-2026-09-14.md) |
 | `$Metrics` | `MetricsBinding` (wraps `MetricsRecorder`; `record`; best-effort) | [scripting-bindings.md](../developer/scripting-bindings.md), [event-category-payload-contracts-v8-2026-09-14.md](../developer/event-category-payload-contracts-v8-2026-09-14.md) |
 | `$Integration` | `IntegrationEventBinding` (wraps `IntegrationEventPublisher`; `publish`; best-effort) | [scripting-bindings.md](../developer/scripting-bindings.md), [event-category-payload-contracts-v8-2026-09-14.md](../developer/event-category-payload-contracts-v8-2026-09-14.md) |
@@ -23,6 +24,7 @@ Quick reference for the `$` bindings injected into API scripts. Full explanation
 | `$Audit` | `AuditBinding` (builds a generic `AuditEvent`, sets an ambient `AtomicWriteContext` session, calls the kernel's existing `AuditLogger.logEvent(AuditEvent)` unconditionally — knows no table/entity/column name itself, and `IAuditLogger` carries no reference to a database concept either; **only** the free-form `logEvent(eventType, result, [operation, resourceType, resourceId,] [businessKeys,] extra)` — no typed lifecycle methods; **always succeeds** regardless of the active audit-trail category — atomicity is a bonus only the `"database"` category provides, never a requirement to use `$Audit` at all; **propagates errors** only when `atomicityScope` names a database that isn't configured) | [scripting-bindings.md](../developer/scripting-bindings.md), [atomicity-db-audit-queue-v10-2026-10-20.md](../architecture/atomicity-db-audit-queue-v10-2026-10-20.md), [event-category-payload-contracts-v8-2026-09-14.md](../developer/event-category-payload-contracts-v8-2026-09-14.md) |
 | `$Diagnostics` | `DiagnosticsBinding` (wraps `Diagnostics`; generic `logEvent(nature, stage, ...)`; best-effort) | [scripting-bindings.md](../developer/scripting-bindings.md), [event-category-payload-contracts-v8-2026-09-14.md](../developer/event-category-payload-contracts-v8-2026-09-14.md) |
 | `$Topic` | `TopicBinding` (wraps the kernel singleton `TopicSubscriptionRegistry`; `subscribe`/`unsubscribe` only — dynamic topic-broadcast subscription from script code; throws `IllegalStateException` immediately if no `TopicServer` is configured in this process's `servers[]`) | [topic-broadcast-guide-v3-2026-12-01.md](../developer/topic-broadcast-guide-v3-2026-12-01.md), [configuration/servers.md §Topic keys](../configuration/servers.md#topic-keys-topic) |
+| `$XmlValidator` | `XmlValidator` (stateless; `transform(xmlPath, xsltPath)` returns the XSLT output as text, `validate(xmlPath, xsdPath)` returns an `XmlValidationResult` with `isValid()`/`getErrors()` — every file path resolved per call, nothing to configure) | [scripting-bindings.md](../developer/scripting-bindings.md), [xml-validator-service.md](../configuration/xml-validator-service.md) |
 
 ## Available when the service is configured
 
@@ -64,7 +66,7 @@ Job scripts run by `payos-job-scheduler` (`ScriptJob`) get a different, smaller 
 
 | Mechanism | Notes |
 | --- | --- |
-| `Java.type("...")` | Allowed except a denylist (e.g. `java.lang.System`); reaches whitelisted extension classes when an extensions dir is configured. See [java-extensions.md](../developer/java-extensions.md). |
+| `Java.type("...")` | **Fully blocked**, every class — no denylist/allowlist distinction left. No longer reaches extension-JAR classes either, even when an extensions dir is configured. The fixed set of JDK types scripts used this for is now exposed via `$Types` instead. See [java-extensions.md](../developer/java-extensions.md). |
 
 ## Injection
 

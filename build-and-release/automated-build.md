@@ -1,8 +1,37 @@
 # PayOS build step by step and automated build
 
 Created: 2026-06-08
-Last updated: 2026-12-14
-Version: v2 — one platform version for every PayOS artifact (first aligned version: `2.11.0-RELEASE`); `update-payos-version` rewritten around two modes, `platform` and `client`; `build-all` becomes its alias. v1 described per-artifact versions and the `kernel`/`module`/`parent`/`new-module`/`release` modes, which no longer exist.
+Last updated: 2026-12-23
+Version: v7 — supersedes v6: `update-payos-version`'s branch creation (section 4.5) now covers
+every selected repository with any uncommitted change, not only the ones that run itself edited
+— a repository already dirty before the run now also gets a branch, instead of being left
+uncommitted on whatever branch it had checked out. v6 — every script's `-all` suffix is dropped (`only-build-all` →
+`only-build`, `build-all` → `build`, `push-and-open-mr-all` → `push-and-open-mr`,
+`tag-release-branch-all` → `tag-release-branch`, `tag-and-push-all` → `tag-and-push`,
+`ai-commit-all` → `ai-commit`), and every script now takes a uniform `-Repo`/`--repo
+NAME,...` option (comma-separated, default every repo), replacing whatever per-repo filter it
+had before (`-Only`/`--only`, `-Repos`/`--repos`, or `merge`'s old single-name `-Repo`).
+`update-payos-version` now pulls every selected repository from `-Remote`/`--remote` (default
+`origin`) before reading or writing any POM, and stops the whole run immediately on a genuine
+pull conflict — see section 4.1b. `merge` now also approves and merges the source branch's
+GitLab merge request or GitHub pull request remotely (via `glab`/`gh`), independently of its
+existing local `git merge` — see section 6.3; the script this replaced, `approve-and-merge-mr-all`,
+never shipped as a separate script. v5 — `update-payos-version` now derives each repository's branch name
+from that repository's own diff between HEAD and its current (uncommitted) working tree
+(`git diff HEAD`) — the version bump this script just wrote, plus anything else already sitting
+there uncommitted — instead of from that repository's latest commit subject, so the name reflects
+the actual change rather than whatever the last commit happened to say. v4 — `update-payos-version`
+now creates each repository's branch **after** writing the POM changes, not before, so the edits
+land on whatever was checked out and the branch carries them along, rather than the branch being
+created clean and edited afterward. v3 — `update-payos-version` no longer builds
+(`--skip-build`/`--skip-tests` removed) and creates a branch per repository, named from that
+repository's own latest commit via the `claude` CLI, falling back to a version-based name;
+`tag-and-push-all` gains `--current-branch-only`; two new scripts, `push-and-open-mr-all` and
+`tag-release-branch-all`, push branches and open merge/pull requests, then tag the release branch
+once they're merged. v2 — one platform version for every PayOS artifact (first aligned version:
+`2.11.0-RELEASE`); `update-payos-version` rewritten around two modes, `platform` and `client`;
+`build-all` becomes its alias. v1 described per-artifact versions and the
+`kernel`/`module`/`parent`/`new-module`/`release` modes, which no longer exist.
 
 This page is the platform-maintainer copy of the runbook in `payos-parent/README.md`: the versioning scheme, the `update-payos-version` script and its options, and the build and release procedures. Paths are relative to the PayOS workspace root.
 
@@ -43,20 +72,33 @@ Scripts are in `payos-parent/scripts`; each exists in PowerShell (`.ps1`) and Ba
 
 | Script | Purpose |
 |---|---|
-| `update-payos-version` | Sets the platform version, or the version of a client-delivered artifact, in every POM concerned, then builds (section 4). |
-| `only-build-all` | Builds every project of `payos.code-workspace` in dependency order, without touching any POM (`--skip-tests`, `--dry-run`, `--from ARTIFACT_ID`). |
-| `build-all` | Alias of `update-payos-version`: same modes (`platform`, `client`), same options, same output. Kept so that existing habits and pipelines keep working. Its v1 modes (`kernel`, `module`, `parent`, `new-module`, `release`) are refused. |
-| `tag-and-push-all`, `ai-commit-all`, `count-repo-stats`, `find-unbuilt-projects` | Repository housekeeping, unrelated to versions. |
+| `update-payos-version` | Pulls, then sets the platform version, or the version of a client-delivered artifact, in every POM concerned (section 4). Writes the edits, then creates a branch per affected repository; does not build — run `only-build` yourself afterward. |
+| `only-build` | Builds every project of `payos.code-workspace` in dependency order, without touching any POM (`--skip-tests`, `--dry-run`, `--from ARTIFACT_ID`, `--repo NAME,...`). |
+| `build` | Alias of `update-payos-version`: same modes (`platform`, `client`), same options, same output. Kept so that existing habits and pipelines keep working. Its v1 modes (`kernel`, `module`, `parent`, `new-module`, `release`) are refused. |
+| `push-and-open-mr` | Pushes every local branch of every repository to `origin`, then opens a merge request to `dev` (GitLab, via `glab`) or a pull request to `master` (GitHub, via `gh`) for each (section 6.1). |
+| `merge` | Merges a branch into another locally (`git merge`), and — independently — approves and merges the same branch's GitLab merge request or GitHub pull request remotely, via `glab`/`gh` (section 6.2). |
+| `tag-release-branch` | Tags `dev` (GitLab) or `master` (GitHub) with that branch's own `pom.xml` version, read straight from the remote (section 6.3). Run after `merge` (or a manually-approved request) has actually merged. |
+| `tag-and-push`, `ai-commit`, `count-repo-stats`, `find-unbuilt-projects` | Repository housekeeping, unrelated to versions. |
+
+Every script above, and every other script in `payos-parent/scripts`, takes `-Repo`/`--repo
+NAME,...` (a comma-separated list of repo directory names) to limit its run; omit it to run
+across every repo in the workspace.
 
 The Bash script needs `perl`, which ships with Git for Windows and every Linux distribution.
+`update-payos-version` can use the `claude` CLI (`npm install -g @anthropic-ai/claude-code`) for
+branch names, treating it as optional: a version-based name is used instead when it isn't on
+PATH. `push-and-open-mr` and `merge` need `glab` and/or `gh` to actually open, approve or merge a
+merge/pull request — also optional, per repository: without the right one, that repository's
+branches are still pushed (for `push-and-open-mr`) or its local merge still attempted (for
+`merge`), just without the remote action.
 
 ## 4. `update-payos-version`
 
 ### 4.1 Synopsis
 
 ```text
-update-payos-version.(ps1|sh) platform --version VERSION [--dry-run] [--skip-build] [--skip-tests]
-update-payos-version.(ps1|sh) client --artifact ARTIFACT_ID --version VERSION [--dry-run] [--skip-build] [--skip-tests]
+update-payos-version.(ps1|sh) platform --version VERSION [--repo NAME,...] [--remote NAME] [--dry-run]
+update-payos-version.(ps1|sh) client --artifact ARTIFACT_ID --version VERSION [--repo NAME,...] [--remote NAME] [--dry-run]
 update-payos-version.(ps1|sh) --help
 ```
 
@@ -64,11 +106,31 @@ update-payos-version.(ps1|sh) --help
 |---|---|---|
 | `--version VERSION` | both, required | The new version, for example `2.12.0-RELEASE`. |
 | `--artifact ID` | `client`, required | `payos-connector-api` or `connector-sdk`. Refused in `platform` mode. |
-| `--dry-run` | both | Prints every change (file, element, old → new), writes nothing, builds nothing. |
-| `--skip-build` | both | Updates the POMs only. |
-| `--skip-tests` | both | Passes `-DskipTests` to Maven. |
+| `--repo NAME,...` | both | Comma-separated project directory names to limit the run to. Omit to run across every project in the workspace. In `platform` mode this also narrows which platform projects get the version bump — the rest are then left out of sync with `--version` until a later run (with `--repo` covering them, or without `--repo`) catches them up; the script prints a loud warning when this happens, since it breaks the "one platform version everywhere" invariant for as long as it's true. |
+| `--remote NAME` | both | Remote to pull from before making any change. Default `origin` (section 4.1b). |
+| `--dry-run` | both | Prints every change (file, element, old → new); writes nothing, creates no branch, and skips the pull in section 4.1b entirely. |
+
+The script does not build: run `only-build` yourself once the POM edits look right.
 
 The script can be run from anywhere: it finds the workspace from its own location (`payos-parent/scripts/../..`).
+
+### 4.1b Pulling before any edit
+
+Before reading or editing any POM — so the report in section 4.6 reflects fresh content, not a
+stale local copy — every selected project that is a git repository is pulled from `--remote`
+(default `origin`), on whatever branch it currently has checked out:
+
+- No `--remote` configured there, a detached HEAD, or any other pull failure that isn't a genuine
+  merge conflict is a warning; the run continues without it.
+- A genuine merge conflict from the pull **stops the whole run immediately** — before any POM
+  anywhere is read or edited, and before any other repository is even pulled. Resolve the
+  conflict by hand in that repository (edit the conflicting files, `git add` them, then `git
+  commit`, or `git merge --abort` to give up on the pull), then re-run the exact same command:
+  there is no separate "resume" flag — repositories already pulled cleanly are simply no-ops the
+  second time, the now-resolved repository pulls cleanly, and the run continues through the rest
+  exactly as if nothing had stopped it.
+
+Skipped entirely during `--dry-run`.
 
 ### 4.2 Which projects it sees
 
@@ -92,16 +154,42 @@ Dependencies on the client-delivered artifacts (for example `connector-sdk` in `
 
 For the artifact given by `--artifact`, in every POM of the workspace (platform and client), the script sets `VERSION` on the artifact's own `<version>`, on every literal dependency on it, and on the property that carries its version (`payos.connector.api.version` or `payos.connector.sdk.version` in `payos-parent`). Parent references are not changed.
 
-Since the property lives in `payos-parent`, a client release changes the content of `payos-parent`: release it with the next platform version, normally by running `client` with `--skip-build`, then `platform`.
+Since the property lives in `payos-parent`, a client release changes the content of `payos-parent`: release it with the next platform version, normally by running `client` then `platform` (section 5.2).
 
-### 4.5 Build
+### 4.5 Branch creation
 
-Without `--dry-run` or `--skip-build`, after the POM edits the script:
+Only when not `--dry-run`: the script writes the POM changes first, on whatever branch is
+currently checked out, then — for every selected repository with **any** uncommitted change, not
+only the ones this run itself edited — creates a new branch and checks it out, carrying those
+uncommitted changes along with it. A repository this run never touched (for example, in `client`
+mode, one that doesn't depend on the artifact and defines none of its version properties) still
+gets a branch if it was already dirty from unrelated local work, so it isn't left stranded,
+uncommitted, on a protected default branch:
 
-1. runs `only-build-all` (with `--skip-tests` if given): every project of `payos.code-workspace`, in the dependency order read from the POMs, `mvn clean install`, and `payos-runtime` last with `mvn clean package`. A failure on a locked file is retried 3 times; any other failure stops the build and prints the `--from` to resume with;
-2. installs, with `mvn clean install`, the platform projects that are not in `payos.code-workspace`.
+1. The script reads that repository's own diff between HEAD and its current (now dirty) working
+   tree (`git diff HEAD`) — the version bump this script just wrote, if any, plus anything else
+   that was already sitting there uncommitted before this run — truncated at 20,000 characters, and asks
+   the `claude` CLI for a short (2–5 word), lowercase, hyphen-separated slug summarizing it, e.g.
+   a diff that adds retry-backoff logic produces a branch like `feat-retry-backoff-logic`. Each
+   repository gets its own name this way, from its own diff — they are not forced to share one,
+   and a misleading or generic last commit message (for example "wip") no longer affects the name.
+2. If `claude` isn't on PATH, the repository's diff against HEAD is empty, or the call fails or
+   returns nothing usable, that repository falls back to a version-based name instead:
+   `feat-bump-version-<version>` in
+   `platform` mode (for example `feat-bump-version-2-14-0-release`), or
+   `feat-bump-<artifact>-version-<version>` in `client` mode (for example
+   `feat-bump-connector-sdk-version-1-2-11-release`).
+3. If the branch already exists in a repository (for example re-running after a partial failure,
+   or a second `update-payos-version` call in the same release — section 5.2), it's checked out
+   as-is rather than recreated, carrying the uncommitted edit over to it.
 
-To resume after a failure, fix it, then run `only-build-all --from ARTIFACT_ID` (the POMs are already updated; do not run `update-payos-version` again).
+Editing before branching means the edit always lands correctly even if branch creation fails or
+is skipped for a repository (it's just left on whatever was checked out, with the change
+uncommitted) — but it also means switching to an *already-existing* branch, at that point, is a
+plain `git checkout`, which can fail if that branch's own committed content actually conflicts
+with the uncommitted edit (rare: it only happens if the branch's history diverged from the
+current one since it was created). Once a repository's edits are committed, push and open a
+merge/pull request with `push-and-open-mr` (section 6.1).
 
 ### 4.6 Output and checks
 
@@ -131,7 +219,8 @@ PowerShell:
 ```powershell
 cd C:\Projets\DTS\MedTech@Work\Innovation\PayOS\payos-parent
 .\scripts\update-payos-version.ps1 platform --version 2.12.0-RELEASE --dry-run   # review
-.\scripts\update-payos-version.ps1 platform --version 2.12.0-RELEASE             # apply and build
+.\scripts\update-payos-version.ps1 platform --version 2.12.0-RELEASE             # pull + edit + branch
+.\scripts\only-build.ps1                                                         # build
 ```
 
 Bash:
@@ -140,21 +229,29 @@ Bash:
 cd payos-parent
 ./scripts/update-payos-version.sh platform --version 2.12.0-RELEASE --dry-run
 ./scripts/update-payos-version.sh platform --version 2.12.0-RELEASE
+./scripts/only-build.sh
 ```
 
 Then, outside the POMs:
 
 1. Update what refers to JAR file names: bundle start scripts (`payos-runtime-<version>.jar`), connector JARs copied into bundle `connectors/` folders (for example `payos-hsm-payshield-<version>.jar` in `hsm-bundle`), deployment scripts.
-2. Commit each repository, then tag them (`tag-and-push-all`).
+2. Commit each repository (`ai-commit`, or by hand) on the branch that `update-payos-version` created.
+3. Push the branches and open the merge/pull requests (`push-and-open-mr`, section 6.1).
+4. Merge them, locally and remotely, with `merge` (section 6.2) — or approve and merge by hand.
+5. Once merged into `dev`/`master`, tag that branch (`tag-release-branch`, section 6.3).
 
 ### 5.2 Client-delivered artifact release
 
 ```powershell
-.\scripts\update-payos-version.ps1 client --artifact connector-sdk --version 1.2.11-RELEASE --skip-build
+.\scripts\update-payos-version.ps1 client --artifact connector-sdk --version 1.2.11-RELEASE
 .\scripts\update-payos-version.ps1 platform --version 2.12.0-RELEASE
+.\scripts\only-build.ps1
 ```
 
-The `platform` run builds everything, `connector-sdk` included, and the runtime embeds the new `connector-sdk`.
+The property that carries `connector-sdk`'s version lives in `payos-parent`, so both commands
+touch it — each on its own repository-specific branch, named from its own diff as usual — and
+the platform build (not run by either `update-payos-version` call) picks up the new
+`connector-sdk` once both are applied.
 
 ### 5.3 New module
 
@@ -165,12 +262,109 @@ The `platform` run builds everything, `connector-sdk` included, and the runtime 
 ### 5.4 Build without changing versions
 
 ```powershell
-.\scripts\only-build-all.ps1 --skip-tests
-.\scripts\only-build-all.ps1 --skip-tests --from payos-kernel   # resume
+.\scripts\only-build.ps1 --skip-tests
+.\scripts\only-build.ps1 --skip-tests --from payos-kernel   # resume
 ```
 
-## 6. History
+## 6. Push, merge, and tagging the release branch
+
+Three scripts, run after `update-payos-version` (or any other change), get the commits onto the
+platform's `dev`/`master` branches and tag them. All three exist in PowerShell and Bash with the
+same options and output, and all three default to a dry run (pass `--execute`/`-Execute` to act).
+All three tell GitLab from GitHub the same way: a remote URL containing `gitlab` is GitLab
+(release branch `dev`); one containing `github.com` is GitHub (release branch `master`); anything
+else is skipped for the remote action.
+
+### 6.1 `push-and-open-mr`
+
+For every repository with a remote named `--remote`/`-Remote` (default `origin`):
+
+1. Pushes every local branch to that remote in one call.
+2. For every pushed branch except `dev`, `master`, `main` and the release branch itself, opens a
+   merge request to `dev` with the `glab` CLI (`glab mr create --fill --yes`), or a pull request
+   to `master` with the `gh` CLI (`gh pr create --fill`) — title and description filled in by
+   `glab`/`gh` from the branch's own commits, not drafted by the script. A request that already
+   exists for that branch and target is left alone, never duplicated.
+
+`glab` and `gh` are each optional, independently: a repository whose platform's CLI is missing
+still gets its branches pushed, just with a warning instead of a request.
+
+```powershell
+.\scripts\push-and-open-mr.ps1                 # review (dry run, the default)
+.\scripts\push-and-open-mr.ps1 -Execute         # push + open requests
+```
+
+```bash
+./scripts/push-and-open-mr.sh                 # review
+./scripts/push-and-open-mr.sh --execute        # push + open requests
+```
+
+### 6.2 `merge`
+
+For every selected repository, two independent actions are attempted per branch:
+
+1. **Local** (`git merge`): resolves the source branch (`-Source`/`--source`, default each
+   repository's own currently checked-out branch), skips with a warning on a detached HEAD, a
+   merge already in progress, a missing branch, or a dirty working tree, then `git checkout
+   -Dest` + `git merge -Source --no-edit`. A conflict is reported and left exactly where git
+   leaves it — mid-merge — for manual resolution; the script moves on to the next repository
+   either way.
+2. **Remote**, independently of how the local action went: unless `-SkipApprove`/`--skip-approve`,
+   approves the source branch's open merge/pull request (`glab mr approve` / `gh pr review
+   --approve`) — already approved, or forbidden because the project doesn't let the author
+   approve their own request, is reported and doesn't stop the script, since the merge below can
+   still succeed without it — then merges it (`glab mr merge --yes` / `gh pr merge --merge
+   --yes`). No open request is a skip, not an error.
+
+Without `-Execute`/`--execute`, this is a dry run: nothing is checked out, merged, approved, or
+remotely merged, only printed. This is the one script in this section that actually changes
+`dev`/`master`'s content — review its dry-run output closely before passing `-Execute`.
+
+```powershell
+.\scripts\merge.ps1 -Dest dev                   # review (dry run, the default)
+.\scripts\merge.ps1 -Dest dev -Execute           # local merge + remote approve/merge
+```
+
+```bash
+./scripts/merge.sh --dest dev                 # review
+./scripts/merge.sh --dest dev --execute        # local merge + remote approve/merge
+```
+
+Where a project genuinely requires a second human reviewer, no script substitutes for that: get a
+human to approve it, then re-run with `-SkipApprove`/`--skip-approve` to just merge.
+
+### 6.3 `tag-release-branch`
+
+For every repository with a remote named `--remote`/`-Remote` (default `origin`):
+
+1. Fetches the release branch (`dev` or `master`) from the remote — always, even during a dry
+   run, since it's needed to read the version; this never touches the working tree or whatever
+   is checked out locally.
+2. Reads the project's own version from the `pom.xml` **as it exists at that branch's tip on the
+   remote** (`git show`, no checkout).
+3. Creates an annotated tag named after that version, pointing at the release branch's tip,
+   unless a tag with that name already exists locally or on the remote (never moved or
+   recreated), then pushes it.
+
+Run it after `merge` (section 6.2), or a manually-approved request, has actually merged into
+`dev`/`master`.
+
+```powershell
+.\scripts\tag-release-branch.ps1                # review (dry run, the default)
+.\scripts\tag-release-branch.ps1 -Execute        # tag + push
+```
+
+```bash
+./scripts/tag-release-branch.sh                 # review
+./scripts/tag-release-branch.sh --execute        # tag + push
+```
+
+## 7. History
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | `update-payos-version`'s branch creation now covers every selected repository with any uncommitted change, not only the ones that run itself edited (section 4.5). |
+| 2026-12-23 | Every script's `-all` suffix dropped (`only-build-all` → `only-build`, `build-all` → `build`, `push-and-open-mr-all` → `push-and-open-mr`, `tag-release-branch-all` → `tag-release-branch`, `tag-and-push-all` → `tag-and-push`, `ai-commit-all` → `ai-commit`), and every script given a uniform `-Repo`/`--repo NAME,...` option. `update-payos-version` now pulls every selected repository from `-Remote`/`--remote` before touching any POM, stopping the whole run on a genuine conflict (section 4.1b). `merge` now also approves and merges the branch's GitLab/GitHub request remotely, independently of its local `git merge` (section 6.2). |
+| 2026-12-23 | `update-payos-version` now names each repository's branch from that repository's own diff between HEAD and its working tree (`git diff HEAD`), via the `claude` CLI, instead of from its latest commit subject (version-based fallback unchanged). |
+| 2026-12-22 | `update-payos-version` drops `--skip-build`/`--skip-tests` and no longer builds; it now writes the POM edits first, then creates a branch per repository, named via the `claude` CLI from that repository's own latest commit (version-based fallback). `tag-and-push-all` gains `--current-branch-only`. New scripts `push-and-open-mr-all` (push + open merge/pull requests) and `tag-release-branch-all` (tag `dev`/`master` with that branch's own `pom.xml` version). |
 | 2026-12-14 | First aligned platform version `2.11.0-RELEASE` (37 POMs). Before it: parent `2.1.8`, kernel and runtime `2.10.0`, foundation and BOM `2.8.0`, modules between `1.0.0` and `2.3.9`. `payos.notification.connector.version` (was `1.2.9`, one behind the module's `1.2.10`) is aligned too. Client-delivered artifacts stay at `payos-connector-api` `1.1.3-RELEASE` and `connector-sdk` `1.2.10-RELEASE`, parent `2.1.8-RELEASE`. |

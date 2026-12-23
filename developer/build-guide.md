@@ -1,12 +1,12 @@
 ---
 title: PayOS Runtime — Build Guide
 audience: developers, ops
-last_alignment: "2026-08-31"
+last_alignment: "2026-12-22"
 ---
 
 # PayOS Runtime — Build Guide
 
-This guide explains how to build the full PayOS runtime from source, respecting the inter-module dependency order. The canonical, machine-enforced version of this build order lives in `payos-parent/scripts/update-payos-version.ps1` (and its bash twin `update-payos-version.sh`) — this document is a human-readable walkthrough of that same sequence.
+This guide explains how to build the full PayOS runtime from source, respecting the inter-module dependency order. The canonical, machine-enforced version of this build order lives in `payos-parent/scripts/only-build-all.ps1` (and its bash twin `only-build-all.sh`), which reads it from the POMs — this document is a human-readable walkthrough of that same sequence. `update-payos-version.ps1`/`.sh` sets versions across the same set of modules but does not build them; run `only-build-all` afterward.
 
 ---
 

@@ -2,7 +2,14 @@
 
 Created: 2026-06-08
 Last updated: 2026-12-23
-Version: v7 — supersedes v6: `update-payos-version`'s branch creation (section 4.5) now covers
+Version: v9 — supersedes v8: new script `pull`, fetching commits/tags/branch refs for every
+repository and fast-forwarding every local branch with a same-named remote counterpart, not just
+the checked-out one — see section 4.1c. v8 — supersedes v7: `push-and-open-mr` (section 6.1) no longer pushes
+`dev`/`master`/`main` directly at all — they're protected on the remote in this workflow, and
+including one in the same atomic push as a feature branch could get the whole push declined by
+the remote's pre-receive hook, feature branch included; `new-branch` gained
+`-All`/`--all` (also processes clean repositories, naming each from the diff between its last
+two commits). v7 — supersedes v6: `update-payos-version`'s branch creation (section 4.5) now covers
 every selected repository with any uncommitted change, not only the ones that run itself edited
 — a repository already dirty before the run now also gets a branch, instead of being left
 uncommitted on whatever branch it had checked out. v6 — every script's `-all` suffix is dropped (`only-build-all` →
@@ -72,10 +79,11 @@ Scripts are in `payos-parent/scripts`; each exists in PowerShell (`.ps1`) and Ba
 
 | Script | Purpose |
 |---|---|
+| `pull` | Fetches commits, tags and branch refs for every repository from its remote, then fast-forwards every local branch (not just the checked-out one) that has a same-named remote counterpart — never force, never loses local work. See section 4.1c. |
 | `update-payos-version` | Pulls, then sets the platform version, or the version of a client-delivered artifact, in every POM concerned (section 4). Writes the edits, then creates a branch per affected repository; does not build — run `only-build` yourself afterward. |
 | `only-build` | Builds every project of `payos.code-workspace` in dependency order, without touching any POM (`--skip-tests`, `--dry-run`, `--from ARTIFACT_ID`, `--repo NAME,...`). |
 | `build` | Alias of `update-payos-version`: same modes (`platform`, `client`), same options, same output. Kept so that existing habits and pipelines keep working. Its v1 modes (`kernel`, `module`, `parent`, `new-module`, `release`) are refused. |
-| `push-and-open-mr` | Pushes every local branch of every repository to `origin`, then opens a merge request to `dev` (GitLab, via `glab`) or a pull request to `master` (GitHub, via `gh`) for each (section 6.1). |
+| `push-and-open-mr` | Pushes every non-trunk local branch of every repository to `origin`, then opens a merge request to `dev` (GitLab, via `glab`) or a pull request to `master` (GitHub, via `gh`) for each (section 6.1). |
 | `merge` | Merges a branch into another locally (`git merge`), and — independently — approves and merges the same branch's GitLab merge request or GitHub pull request remotely, via `glab`/`gh` (section 6.2). |
 | `tag-release-branch` | Tags `dev` (GitLab) or `master` (GitHub) with that branch's own `pom.xml` version, read straight from the remote (section 6.3). Run after `merge` (or a manually-approved request) has actually merged. |
 | `tag-and-push`, `ai-commit`, `count-repo-stats`, `find-unbuilt-projects` | Repository housekeeping, unrelated to versions. |
@@ -131,6 +139,30 @@ stale local copy — every selected project that is a git repository is pulled f
   exactly as if nothing had stopped it.
 
 Skipped entirely during `--dry-run`.
+
+### 4.1c `pull` — the same idea, for every repository and every branch
+
+`update-payos-version`'s own pull above only covers the platform/client project family (section
+4.2), and only the branch currently checked out in each. `pull.ps1`/`pull.sh` is the standalone,
+general-purpose version: for every repository in the workspace (or `-Repo`/`--repo`-selected
+subset), it fetches commits, tags and branch refs from `-Remote`/`--remote` (default `origin`),
+then fast-forwards **every** local branch that has a same-named remote counterpart — not just
+the checked-out one — via `git merge --ff-only` for the current branch and a direct `git fetch
+<remote> branch:branch` for every other one. A branch that has diverged (or whose working tree
+would be overwritten) is skipped and reported, never forced — nothing is ever lost. The fetch
+itself always runs for real, even without `-Execute`/`--execute`; only the branch-advancing step
+is gated behind it. A remote branch with no local counterpart at all is reported, never created.
+`-GitHubUsername`/`--github-username` (default `asebban`) pre-selects the cached GitHub identity
+for the fetch itself, same as `push-and-open-mr` and `tag-and-push`, so Git Credential Manager
+doesn't pop up an account-picker dialog per repository.
+
+```powershell
+.\scripts\pull.ps1 -Execute
+```
+
+```bash
+./scripts/pull.sh --execute
+```
 
 ### 4.2 Which projects it sees
 
@@ -279,12 +311,15 @@ else is skipped for the remote action.
 
 For every repository with a remote named `--remote`/`-Remote` (default `origin`):
 
-1. Pushes every local branch to that remote in one call.
-2. For every pushed branch except `dev`, `master`, `main` and the release branch itself, opens a
-   merge request to `dev` with the `glab` CLI (`glab mr create --fill --yes`), or a pull request
-   to `master` with the `gh` CLI (`gh pr create --fill`) — title and description filled in by
-   `glab`/`gh` from the branch's own commits, not drafted by the script. A request that already
-   exists for that branch and target is left alone, never duplicated.
+1. Pushes every local branch except `dev`, `master` and `main` to that remote in one call —
+   those three are never pushed directly, since they're protected on the remote in this workflow
+   and including one in the same atomic push as a feature branch can get the whole push declined
+   by the remote's pre-receive hook, feature branch included.
+2. For every pushed branch except the release branch itself, opens a merge request to `dev` with
+   the `glab` CLI (`glab mr create --fill --yes`), or a pull request to `master` with the `gh`
+   CLI (`gh pr create --fill`) — title and description filled in by `glab`/`gh` from the branch's
+   own commits, not drafted by the script. A request that already exists for that branch and
+   target is left alone, never duplicated.
 
 `glab` and `gh` are each optional, independently: a repository whose platform's CLI is missing
 still gets its branches pushed, just with a warning instead of a request.
@@ -363,6 +398,7 @@ Run it after `merge` (section 6.2), or a manually-approved request, has actually
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | New script `pull`: fetches commits/tags/branch refs for every repository and fast-forwards every local branch with a same-named remote counterpart, not just the checked-out one (section 4.1c). `push-and-open-mr` no longer pushes `dev`/`master`/`main` directly (section 6.1). `new-branch` gained `-All`/`--all` to also process clean repositories. |
 | 2026-12-23 | `update-payos-version`'s branch creation now covers every selected repository with any uncommitted change, not only the ones that run itself edited (section 4.5). |
 | 2026-12-23 | Every script's `-all` suffix dropped (`only-build-all` → `only-build`, `build-all` → `build`, `push-and-open-mr-all` → `push-and-open-mr`, `tag-release-branch-all` → `tag-release-branch`, `tag-and-push-all` → `tag-and-push`, `ai-commit-all` → `ai-commit`), and every script given a uniform `-Repo`/`--repo NAME,...` option. `update-payos-version` now pulls every selected repository from `-Remote`/`--remote` before touching any POM, stopping the whole run on a genuine conflict (section 4.1b). `merge` now also approves and merges the branch's GitLab/GitHub request remotely, independently of its local `git merge` (section 6.2). |
 | 2026-12-23 | `update-payos-version` now names each repository's branch from that repository's own diff between HEAD and its working tree (`git diff HEAD`), via the `claude` CLI, instead of from its latest commit subject (version-based fallback unchanged). |

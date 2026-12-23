@@ -2,7 +2,11 @@
 
 Created: 2026-06-05
 Last updated: 2026-12-23
-Version: v7 — supersedes v6: `update-payos-version`'s branch creation now covers every selected
+Version: v8 — supersedes v7: `push-and-open-mr` no longer pushes `dev`/`master`/`main` directly
+at all — they're protected on the remote, and including one in the same atomic push as a feature
+branch could get the whole push declined by the remote's pre-receive hook, feature branch
+included — see [automated-build.md](automated-build.md) section 6.1. v7 — supersedes v6:
+`update-payos-version`'s branch creation now covers every selected
 repository with any uncommitted change, not only the ones that run itself edited — see
 [automated-build.md](automated-build.md) section 4.5. v6 — every script's `-all` suffix is dropped (`push-and-open-mr-all` →
 `push-and-open-mr`, `tag-release-branch-all` → `tag-release-branch`, `only-build-all` →
@@ -69,7 +73,7 @@ Options: `--repo NAME,...`, `--remote NAME`, `--dry-run`. Full description and p
 3. `only-build` (builds every project, `payos-runtime` last).
 4. Update the JAR file names used outside the POMs (bundle start scripts, connector JARs copied into bundles).
 5. Commit each repository, on the branch that `update-payos-version` created.
-6. `push-and-open-mr` — push every branch and open a merge request to `dev` (GitLab) or a pull request to `master` (GitHub) for each.
+6. `push-and-open-mr` — push every non-trunk branch and open a merge request to `dev` (GitLab) or a pull request to `master` (GitHub) for each.
 7. `merge` — merge each branch locally and, independently, approve + merge its remote request.
 8. Once merged, `tag-release-branch` — tag `dev`/`master` with that branch's own `pom.xml` version.
 

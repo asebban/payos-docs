@@ -2,7 +2,30 @@
 
 Created: 2026-06-08
 Last updated: 2026-12-23
-Version: v9 — supersedes v8: new script `pull`, fetching commits/tags/branch refs for every
+Version: v16 — supersedes v15: `merge` (section 6.2) now classifies its remote the same way `push-and-open-mr` does — by every one of `origin`'s push URLs, not just its fetch URL — so a repo mirrored to both GitHub and GitLab gets the remote approve/merge attempted on both; new `-Platform`/`--platform` restricts it to one, and `glab`/`gh` are now always called with an explicit `--repo <url>` (credentials stripped) rather than left to guess the project from local git remotes.
+v15 — supersedes v14: `push-and-open-mr` now adds a short-lived extra git remote (pointing at a platform's own push URL) immediately before opening a request on a platform with no existing fetch-recognized remote, and removes it again afterward. Fixes `glab mr create`/`gh pr create` still refusing a request with "none of the git remotes configured for this repository point to a known GitLab host" even with `--repo` already passed (v14) and `glab auth login` already done, because both CLIs separately require some local remote's *fetch* URL (not just `--repo`) to be recognized as the target host before they'll proceed at all.
+v14 — supersedes v13: `push-and-open-mr` now always calls `glab mr create`/`gh pr
+create` with an explicit `--repo <url>` naming the exact push URL recognized for that platform
+(credentials stripped), instead of letting the tool guess the repository from the local git
+remotes. Fixes `glab` failing with "none of the git remotes configured for this repository point
+to a known GitLab host" on a repo whose `origin` fetch URL is GitHub but which also pushes to
+GitLab, even when correctly authenticated — `glab` only reads a remote's fetch URL to decide if it
+knows the GitLab host, so it never considered the GitLab push URL at all. v13 — supersedes v12: `push-and-open-mr` gained `-Platform`/`--platform` (`github` or
+`gitlab`), restricting merge/pull request creation to just that one platform on a repo recognized
+as both — e.g. to run it as two separate passes, one per platform, each with its own
+`-TargetBranch`. Never restricts the push itself. v12 — supersedes v11: `push-and-open-mr` now checks every one of a remote's push URLs,
+not just its fetch URL, to tell GitLab from GitHub — a repo whose `origin` pushes to both a
+GitHub mirror and a GitLab mirror (two push URLs on one remote) now gets both a pull request and
+a merge request, instead of only whichever platform the fetch URL happened to point at. New
+`-TargetBranch`/`--target-branch` overrides the default `dev`/`master` destination branch, for
+every platform recognized on a repo. v11 — supersedes v10: `push-and-open-mr` now skips a branch with zero commits ahead
+of the local release branch before pushing it (e.g. one `new-branch -All`/`--all` created on a
+repository that had nothing to change), instead of pushing it and then having `gh`/`glab` fail
+with "could not find any commits between ... and ...". That exact error, if it still occurs, is
+now also recognized and treated as a skip rather than a hard error. v10 — supersedes v9: fixed a PowerShell-only bug in `push-and-open-mr` where
+`gh pr create`/`glab mr create` ran with no working-directory context, so they could resolve
+"which repository" from wherever the script's own process was running instead of the repository
+actually being processed. v9 — supersedes v8: new script `pull`, fetching commits/tags/branch refs for every
 repository and fast-forwarding every local branch with a same-named remote counterpart, not just
 the checked-out one — see section 4.1c. v8 — supersedes v7: `push-and-open-mr` (section 6.1) no longer pushes
 `dev`/`master`/`main` directly at all — they're protected on the remote in this workflow, and
@@ -300,29 +323,34 @@ the platform build (not run by either `update-payos-version` call) picks up the 
 
 ## 6. Push, merge, and tagging the release branch
 
-Three scripts, run after `update-payos-version` (or any other change), get the commits onto the
-platform's `dev`/`master` branches and tag them. All three exist in PowerShell and Bash with the
-same options and output, and all three default to a dry run (pass `--execute`/`-Execute` to act).
-All three tell GitLab from GitHub the same way: a remote URL containing `gitlab` is GitLab
-(release branch `dev`); one containing `github.com` is GitHub (release branch `master`); anything
-else is skipped for the remote action.
+Three scripts, run after `update-payos-version` (or any other change), get the commits onto the platform's `dev`/`master` branches and tag them. All three exist in PowerShell and Bash with the same options and output, and all three default to a dry run (pass `--execute`/`-Execute` to act).
+
+All three tell GitLab from GitHub the same way: a push URL containing `gitlab` is GitLab (release branch `dev` by default); one containing `github.com` is GitHub (release branch `master` by default); anything else is skipped for the remote action. `-TargetBranch`/`--target-branch` (`push-and-open-mr` only) overrides the default release branch for every platform a run attempts on a repo; `-Platform`/`--platform` (also `push-and-open-mr` only) restricts which platform(s) a
+run attempts requests for.
 
 ### 6.1 `push-and-open-mr`
 
 For every repository with a remote named `--remote`/`-Remote` (default `origin`):
 
-1. Pushes every local branch except `dev`, `master` and `main` to that remote in one call —
-   those three are never pushed directly, since they're protected on the remote in this workflow
-   and including one in the same atomic push as a feature branch can get the whole push declined
-   by the remote's pre-receive hook, feature branch included.
-2. For every pushed branch except the release branch itself, opens a merge request to `dev` with
-   the `glab` CLI (`glab mr create --fill --yes`), or a pull request to `master` with the `gh`
-   CLI (`gh pr create --fill`) — title and description filled in by `glab`/`gh` from the branch's
-   own commits, not drafted by the script. A request that already exists for that branch and
-   target is left alone, never duplicated.
+1. Classifies the remote by every one of its **push** URLs, not just its fetch URL — a remote can
+   have more than one push URL (`git remote set-url --add --push`), e.g. one `origin` pushing to
+   both a GitHub mirror and a GitLab mirror from a single `git push`. A repo can be recognized as
+   both platforms at once, in which case both a merge request and a pull request are attempted
+   for it, independently — unless `-Platform`/`--platform` restricts the run to just one, letting
+   such a repo be run as two separate passes (e.g. one per platform, each with its own
+   `-TargetBranch`).
+2. Of the local branches except `dev`, `master` and `main`, drops any with zero commits ahead of
+   **every** recognized release branch that exists locally (e.g. one `new-branch -All`/`--all`
+   created on a repository that had nothing to change) — there's nothing to push or review for it
+   against any platform. A branch that's a no-op for one platform's release branch but genuinely
+   ahead of another's is still pushed; only that one platform's request is skipped for it.
+3. Pushes everything that's left to that remote in one call — `dev`/`master`/`main` are never
+   pushed directly, since they're protected on the remote in this workflow and including one in
+   the same atomic push as a feature branch can get the whole push declined by the remote's
+   pre-receive hook, feature branch included.
+4. For every pushed branch except a release branch itself, opens, for each platform recognized in step 1, a merge request to `dev` with the `glab` CLI (`glab mr create --repo URL --fill --yes`), or a pull request to `master` with the `gh` CLI (`gh pr create --repo URL --fill`) — title and description filled in by `glab`/`gh` from the branch's own commits, not drafted by the script. `--repo URL` is always that platform's own push URL (credentials stripped) — explicit, rather than leaving `glab`/`gh` to guess the project from local git remotes, which otherwise fails on a repo whose `origin` fetch URL doesn't match the platform being requested (`glab` reads only a remote's fetch URL to decide if it knows the GitLab host). `--repo` alone is not enough, though: both CLIs separately require some local remote's *fetch* URL to be recognized as the target host before they'll proceed at all — when a platform is only reachable through a secondary push URL, the script adds a short-lived remote of its own just to satisfy that check, fetches the target branch through it (so `--fill` can resolve it), then removes it again once that platform's requests are done. A request that already exists for that branch and target is left alone, never duplicated.
 
-`glab` and `gh` are each optional, independently: a repository whose platform's CLI is missing
-still gets its branches pushed, just with a warning instead of a request.
+`glab` and `gh` are each optional, independently: a repository whose platform's CLI is missing still gets its branches pushed, just with a warning instead of a request. A self-hosted GitLab host still needs its own `glab auth login --hostname <that host>` — `--repo` only tells `glab` which project to target, not which host it's authenticated against, and not the local fetch-recognition check described above either (which the script's short-lived remote handles automatically).
 
 ```powershell
 .\scripts\push-and-open-mr.ps1                 # review (dry run, the default)
@@ -344,12 +372,7 @@ For every selected repository, two independent actions are attempted per branch:
    -Dest` + `git merge -Source --no-edit`. A conflict is reported and left exactly where git
    leaves it — mid-merge — for manual resolution; the script moves on to the next repository
    either way.
-2. **Remote**, independently of how the local action went: unless `-SkipApprove`/`--skip-approve`,
-   approves the source branch's open merge/pull request (`glab mr approve` / `gh pr review
-   --approve`) — already approved, or forbidden because the project doesn't let the author
-   approve their own request, is reported and doesn't stop the script, since the merge below can
-   still succeed without it — then merges it (`glab mr merge --yes` / `gh pr merge --merge
-   --yes`). No open request is a skip, not an error.
+2. **Remote**, independently of how the local action went: the platform(s) are detected from every one of `origin`'s push URLs, not just its fetch URL (same as `push-and-open-mr`), so a repo mirrored to both GitHub and GitLab gets the remote action attempted on both, independently, unless `-Platform`/`--platform` restricts the run to one. Unless `-SkipApprove`/`--skip-approve`, approves the source branch's open merge/pull request on each (`glab mr approve --repo URL` / `gh pr review --approve --repo URL`, `--repo URL` always that platform's own push URL, credentials stripped) — already approved, or forbidden because the project doesn't let the author approve their own request, is reported and doesn't stop the script, since the merge below can still succeed without it — then merges it (`glab mr merge --yes --repo URL` / `gh pr merge --merge --yes --repo URL`). No open request is a skip, not an error.
 
 Without `-Execute`/`--execute`, this is a dry run: nothing is checked out, merged, approved, or
 remotely merged, only printed. This is the one script in this section that actually changes
@@ -358,11 +381,15 @@ remotely merged, only printed. This is the one script in this section that actua
 ```powershell
 .\scripts\merge.ps1 -Dest dev                   # review (dry run, the default)
 .\scripts\merge.ps1 -Dest dev -Execute           # local merge + remote approve/merge
+.\scripts\merge.ps1 -Dest master -Platform github -Execute  # a repo mirrored to both: two separate passes
+.\scripts\merge.ps1 -Dest dev -Platform gitlab -Execute
 ```
 
 ```bash
 ./scripts/merge.sh --dest dev                 # review
 ./scripts/merge.sh --dest dev --execute        # local merge + remote approve/merge
+./scripts/merge.sh --dest master --platform github --execute # a repo mirrored to both: two separate passes
+./scripts/merge.sh --dest dev --platform gitlab --execute
 ```
 
 Where a project genuinely requires a second human reviewer, no script substitutes for that: get a
@@ -398,6 +425,13 @@ Run it after `merge` (section 6.2), or a manually-approved request, has actually
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | `merge` now classifies its remote by every push URL of `origin` (not just its fetch URL), so a repo mirrored to both GitHub and GitLab gets the remote approve/merge attempted on both; new `-Platform`/`--platform` restricts it to one, and `glab`/`gh` are now called with an explicit `--repo <url>` (section 6.2). |
+| 2026-12-23 | `push-and-open-mr` now adds a short-lived extra git remote (pointing at a platform's own push URL) immediately before opening a request on a platform with no existing fetch-recognized remote, and removes it again afterward — fixes `glab`/`gh` still refusing a request even with `--repo` already passed, because both CLIs separately require a local remote's fetch URL (not just `--repo`) to recognize the target host (section 6.1). |
+| 2026-12-23 | `push-and-open-mr` now calls `glab`/`gh` with an explicit `--repo <url>` for the platform being requested, instead of letting the tool guess from local git remotes — fixes `glab` failing with "none of the git remotes configured for this repository point to a known GitLab host" on a repo mirrored to both GitHub and GitLab (section 6.1). |
+| 2026-12-23 | `push-and-open-mr` gained `-Platform`/`--platform` (`github` or `gitlab`), restricting merge/pull request creation to one platform on a repo recognized as both — e.g. to run it as two separate passes, one per platform (section 6.1). |
+| 2026-12-23 | `push-and-open-mr` now checks every push URL of a remote (not just its fetch URL), so a repo mirrored to both GitHub and GitLab gets both a pull request and a merge request; new `-TargetBranch`/`--target-branch` overrides the default `dev`/`master` destination branch (section 6.1). |
+| 2026-12-23 | `push-and-open-mr` now skips a branch with zero commits ahead of the local release branch before pushing it, instead of pushing it and then having `gh`/`glab` fail with "could not find any commits between ... and ..." — e.g. for a branch `new-branch -All` created on a repository that had nothing to change (section 6.1). |
+| 2026-12-23 | Fixed a PowerShell-only bug in `push-and-open-mr` where `gh`/`glab` ran with no working-directory context, risking every request in a run silently targeting the same wrong repository (section 6.1). |
 | 2026-12-23 | New script `pull`: fetches commits/tags/branch refs for every repository and fast-forwards every local branch with a same-named remote counterpart, not just the checked-out one (section 4.1c). `push-and-open-mr` no longer pushes `dev`/`master`/`main` directly (section 6.1). `new-branch` gained `-All`/`--all` to also process clean repositories. |
 | 2026-12-23 | `update-payos-version`'s branch creation now covers every selected repository with any uncommitted change, not only the ones that run itself edited (section 4.5). |
 | 2026-12-23 | Every script's `-all` suffix dropped (`only-build-all` → `only-build`, `build-all` → `build`, `push-and-open-mr-all` → `push-and-open-mr`, `tag-release-branch-all` → `tag-release-branch`, `tag-and-push-all` → `tag-and-push`, `ai-commit-all` → `ai-commit`), and every script given a uniform `-Repo`/`--repo NAME,...` option. `update-payos-version` now pulls every selected repository from `-Remote`/`--remote` before touching any POM, stopping the whole run on a genuine conflict (section 4.1b). `merge` now also approves and merges the branch's GitLab/GitHub request remotely, independently of its local `git merge` (section 6.2). |
